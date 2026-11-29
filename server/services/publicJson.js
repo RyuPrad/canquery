@@ -1,8 +1,9 @@
 const { openValidatedResponse } = require('./csvDownload');
 
-function publicJsonError(message, code = 'UPSTREAM_JSON') {
+function publicJsonError(message, code = 'UPSTREAM_JSON', status) {
     const err = new Error(message);
     err.code = code;
+    if (status !== undefined) err.status = status;
     return err;
 }
 
@@ -43,11 +44,11 @@ async function fetchPublicBuffer(url, {
             const status = Number(response.statusCode);
             if (status === 429 || status >= 500) {
                 response.destroy();
-                throw publicJsonError('upstream JSON returned ' + status, 'UPSTREAM_JSON_RETRY');
+                throw publicJsonError('upstream JSON returned ' + status, 'UPSTREAM_JSON_RETRY', status);
             }
             if (status < 200 || status >= 300) {
                 response.destroy();
-                throw publicJsonError('upstream JSON returned ' + status, 'UPSTREAM_JSON_STATUS');
+                throw publicJsonError('upstream JSON returned ' + status, 'UPSTREAM_JSON_STATUS', status);
             }
             return await readResponse(response, maxBytes);
         } catch (err) {
