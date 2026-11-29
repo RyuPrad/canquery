@@ -550,6 +550,46 @@ integrationDescribe('federal provincial places PostgreSQL integration', () => {
             await db.query('ROLLBACK TO SAVEPOINT sync');
         }
     });
+
+    test('the federal sync writer stores each record\'s own licence, which provenance then shows whole', async () => {
+        await db.query('SAVEPOINT licences');
+        try {
+            const known = await loadFederalPlaceIds(db);
+            const write = async (key, licence) => {
+                const n = normalizePackage({ id: id(key), name: id(key), title_translated: { en: token + ' ' + key }, jurisdiction: 'provincial',
+                    owner_org: id('org_ab'), organization: { id: id('org_ab'), name: 'ab', title: 'Government of Alberta' },
+                    resources: [], ...licence });
+                await writeFederalChunk(db, { organizations: [n.organization], datasets: [n.dataset], resources: n.resources, places: n.places }, known);
+            };
+            await write('lic_ab', { license_id: 'ab-ogla', license_title: 'Open Government Licence - Alberta', license_url: 'https://open.alberta.ca/licence' });
+            await write('lic_none', {});
+            const provenance = async key => {
+                const row = (await queries.searchDatasets({ q: token, limit: 50, offset: 0 }, db)).find(entry => entry.id === id(key));
+                return row.provenance_sources.find(source => source.id === 'open-canada');
+            };
+            expect(await provenance('lic_ab')).toEqual(expect.objectContaining({
+                license_title_en: 'Open Government Licence – Alberta',
+                license_title_fr: 'Licence du gouvernement ouvert – Alberta',
+                license_url: 'https://open.alberta.ca/licence',
+                attribution_en: 'Contains information licensed under the Open Government Licence – Alberta.',
+                attribution_fr: 'Contient des renseignements visés par la Licence du gouvernement ouvert – Alberta.'
+            }));
+            // A record without a licence of its own takes the portal's default, whole.
+            const fallback = await provenance('lic_none');
+            const defaults = (await db.query(`SELECT default_license_title_en, default_license_url, default_attribution_en
+                FROM catalog_sources WHERE id = 'open-canada'`)).rows[0];
+            expect(fallback).toEqual(expect.objectContaining({
+                license_title_en: defaults.default_license_title_en,
+                license_url: defaults.default_license_url,
+                attribution_en: defaults.default_attribution_en
+            }));
+            const stored = await db.query(`SELECT raw FROM dataset_sources WHERE source_id = 'open-canada' AND dataset_id = $1`, [id('lic_ab')]);
+            expect(stored.rows[0].raw).toEqual({ license_id: 'ab-ogla', license_title: 'Open Government Licence - Alberta',
+                license_url: 'https://open.alberta.ca/licence' });
+        } finally {
+            await db.query('ROLLBACK TO SAVEPOINT licences');
+        }
+    });
 });
 
 integrationDescribe('portal directory PostgreSQL integration', () => {

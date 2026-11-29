@@ -59,4 +59,40 @@ describe('federal catalogue chunk writes', () => {
         expect(warn.mock.calls[0][0]).toBe('provincial records without a mapped publisher: {"ec":2}');
         warn.mockRestore();
     });
+
+    test('gives every federal record the licence it carries, whole, with the evidence', async () => {
+        const licensed = (id, license) => ({ ...pkg(id, 'on', 'provincial'), ...license });
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        await writeFederalChunk({}, chunk([
+            licensed('ontario', { license_id: 'on-oglo', license_title: 'Open Government Licence – Ontario',
+                license_url: 'https://www.ontario.ca/page/open-government-licence-ontario' }),
+            licensed('federal', { license_id: 'ca-ogl-lgo', license_title: 'Open Government Licence - Canada',
+                license_url: 'https://open.canada.ca/en/open-government-licence-canada' }),
+            licensed('quebec', { license_id: 'qc-cc-by', license_url: 'https://www.donneesquebec.ca/fr/licence/' }),
+            licensed('new', { license_id: 'xx-new', license_title: 'A New Licence', license_url: 'https://example.ca/licence' }),
+            licensed('none', {})
+        ]), new Set());
+        const rows = writes.upsertDatasetSources.mock.calls[0][1];
+        expect(rows[0]).toMatchObject({
+            externalId: 'ontario',
+            licenseTitleEn: 'Open Government Licence – Ontario',
+            licenseTitleFr: 'Licence du gouvernement ouvert – Ontario',
+            licenseUrl: 'https://www.ontario.ca/page/open-government-licence-ontario',
+            attributionEn: 'Contains information licensed under the Open Government Licence – Ontario.',
+            attributionFr: 'Contient des renseignements visés par la Licence du gouvernement ouvert – Ontario.',
+            raw: { license_id: 'on-oglo', license_title: 'Open Government Licence – Ontario',
+                license_url: 'https://www.ontario.ca/page/open-government-licence-ontario' }
+        });
+        expect(rows[1]).toMatchObject({ licenseTitleEn: 'Open Government Licence – Canada',
+            licenseUrl: 'https://open.canada.ca/en/open-government-licence-canada' });
+        expect(rows[2]).toMatchObject({ licenseTitleFr: 'Licence Creative Commons 4.0 Attribution (CC-BY) – Québec',
+            attributionFr: 'Sous la Licence Creative Commons 4.0 Attribution (CC-BY) – Québec.' });
+        expect(rows[3]).toMatchObject({ licenseTitleEn: 'A New Licence', licenseTitleFr: null,
+            licenseUrl: 'https://example.ca/licence', attributionEn: 'Licensed under the A New Licence.' });
+        expect(rows[4]).toMatchObject({ licenseTitleEn: null, licenseUrl: null, attributionEn: null,
+            raw: { license_id: null, license_title: null, license_url: null } });
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('xx-new'));
+        warn.mockRestore();
+    });
 });
+
