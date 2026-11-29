@@ -9,6 +9,8 @@ const SERVICE_RE = /^(https?:\/\/[^?#]*\/rest\/services\/[^?#]*?\/(?:FeatureServ
 // the GeoServices URL names the service root. discover() turns such a record back into per-layer records and
 // leaves this note on each copy for enrichRecord(); the identities stay the ones CanQuery already stores.
 const RESOLVED = Symbol('arcgis.resolved');
+// discover() also says, on every record it returns, whether CanQuery stores its identity (non-enumerable).
+const KNOWN = Symbol('arcgis.known');
 // ArcGIS answers these error codes (and HTTP statuses) for a service that is gone, private or forbidden.
 const DEFINITIVE_ERRORS = new Set([400, 403, 404, 498, 499]);
 const ROOT_CONCURRENCY = 2;
@@ -338,7 +340,7 @@ function httpUrl(value) {
 function linkFormat(url) {
     const extension = (url.pathname.match(/\.([a-z0-9]{2,5})$/i) || [])[1];
     if (extension) return LINK_FORMATS[extension.toLowerCase()] || extension.toUpperCase();
-    if (/(?:^|[?&])service=wms(?:&|$)/i.test(url.search) || /\/wms\/?$/i.test(url.pathname)) return 'WMS';
+    if (/(?:^|[?&])service=wms(?:&|$)/i.test(url.search) || /\/wms(?:server)?\/?$/i.test(url.pathname)) return 'WMS';
     if (/\/rest\/services\//i.test(url.pathname)) return 'API';
     return 'HTML';
 }
@@ -431,6 +433,10 @@ async function enrichRecord(record, source, options = {}) {
         const apiError = serviceError(metadata);
         if (apiError && DEFINITIVE_ERRORS.has(apiError.code)) {
             return { status: 'excluded', reason: 'service-unavailable', externalId: canonicalKey(identity) };
+        }
+        if (apiError && record[KNOWN] === false) {
+            // Nothing stored for it to keep: it waits for a run that can read it, without using the allowance.
+            return { status: 'excluded', reason: 'layer-unreadable', externalId: canonicalKey(identity) };
         }
         if (apiError) return { status: 'failed', error: new Error('ArcGIS layer error ' + (apiError.code || '') + ': ' + apiError.message) };
         if (!serviceIsLeaf(metadata)) return { status: 'excluded', reason: 'non-leaf-layer', externalId: canonicalKey(identity) };
@@ -603,7 +609,11 @@ function expandService(record, identity, service, metadata, stored, stats) {
         }
     }
     const storedLayers = new Set(Array.from(known).filter(layer => layer !== 'item'));
-    const chosen = known.size === 0 ? leaves : leaves.filter(leaf => storedLayers.has(String(leaf.id)));
+    const listed = leaves.filter(leaf => storedLayers.has(String(leaf.id)));
+    // A service whose stored layers it no longer lists at all was renumbered: its current leaves come in.
+    const renumbered = storedLayers.size > 0 && listed.length === 0 && !known.has('item');
+    if (renumbered) stats.renumbered_services += 1;
+    const chosen = known.size === 0 || renumbered ? leaves : listed;
     for (const leaf of chosen) {
         used.add(leaf.id);
         output.push(layerRecord(record, identity.itemId, leaf, service.root, leaves.length > 1, shared));
@@ -621,46 +631,87 @@ function failedRecords(record, stored, error) {
     }, { failed: true, error }));
 }
 
+// A root answer describes the service only when it lists layers or tables (an empty list included).
+function describesService(metadata) {
+    return Boolean(metadata) && (Array.isArray(metadata.layers) || Array.isArray(metadata.tables));
+}
+
 async function expandServiceRecords(records, source, options = {}) {
     const fetchJson = options.fetchJson || fetchPublicJson;
     const stored = storedLayers(options.knownKeys);
     const stats = {
         service_records: 0, kept_item_level: 0, kept_service_links: 0, expanded_layers: 0, extra_layers: 0,
-        unreadable_services: 0, unreadable_new: 0, gone_services: 0, no_table_services: 0, duplicates: 0
+        unreadable_services: 0, unreadable_new: 0, gone_services: 0, no_table_services: 0, renumbered_services: 0,
+        sibling_services: 0, duplicates: 0
     };
-    const explicitKeys = new Set();
-    const pending = [];
-    for (const record of records) {
+    const parsed = records.map(record => {
         const identity = identityFor(record);
-        if (identity && identity.layerId != null) explicitKeys.add(canonicalKey(identity));
-    }
-    const slots = records.map((record, index) => {
-        const identity = identityFor(record);
-        const service = identity && identity.layerId == null ? geoService(record) : null;
-        if (!service || unavailableService(source, record, service.url)) return [record];
-        stats.service_records += 1;
-        pending.push({ index, record, identity, service });
-        return null;
+        const service = identity ? geoService(record) : null;
+        return { record, identity, service, usable: Boolean(service) && !unavailableService(source, record, service.url) };
     });
+    const explicitKeys = new Set();
+    const explicitByItem = new Map();
+    const serviceLevelItems = new Set();
+    for (const entry of parsed) {
+        if (!entry.identity) continue;
+        if (entry.identity.layerId != null) {
+            explicitKeys.add(canonicalKey(entry.identity));
+            if (!explicitByItem.has(entry.identity.itemId)) explicitByItem.set(entry.identity.itemId, []);
+            explicitByItem.get(entry.identity.itemId).push(entry);
+        } else if (entry.usable) {
+            serviceLevelItems.add(entry.identity.itemId);
+        }
+    }
+    // Service-level records, and items listed only by old-form records that name the service root while CanQuery
+    // stores more of the item (its parent record, other layers) than those records give back.
+    const pending = [];
+    const slots = parsed.map((entry, index) => {
+        if (entry.usable && entry.identity.layerId == null) {
+            stats.service_records += 1;
+            pending.push({ index, record: entry.record, identity: entry.identity, service: entry.service,
+                known: stored.get(entry.identity.itemId) });
+            return null;
+        }
+        return [entry.record];
+    });
+    for (const [itemId, entries] of explicitByItem) {
+        if (serviceLevelItems.has(itemId)) continue;
+        const template = entries.find(entry => entry.usable && entry.service.layerId == null);
+        const known = stored.get(itemId);
+        if (!template || !known) continue;
+        const listed = new Set(entries.map(entry => String(entry.identity.layerId)));
+        const missing = new Set(Array.from(known).filter(layer => !listed.has(layer)));
+        if (missing.size === 0) continue;
+        stats.sibling_services += 1;
+        const record = copyRecord(template.record, {
+            identifier: collapse(template.record.identifier).replace(/[?&](?:sublayer|layers)=[0-9]+(?=&|$)/gi, '')
+        });
+        pending.push({ index: slots.length, record, identity: { itemId, layerId: null }, service: template.service,
+            known: missing, explicit: entries });
+        slots.push(null);
+    }
     const roots = pending.filter(entry => entry.service.layerId == null);
     const answers = await mapLimited(roots, options.rootConcurrency || ROOT_CONCURRENCY,
         entry => fetchJson(withJson(entry.service.root), options.http));
     const metadataByIndex = new Map(roots.map((entry, position) => [entry.index, answers[position]]));
     for (const entry of pending) {
-        const known = stored.get(entry.identity.itemId);
-        const answer = entry.service.layerId == null ? metadataByIndex.get(entry.index) : { ok: true, value: null };
+        const known = entry.known;
+        const answer = entry.service.layerId == null ? metadataByIndex.get(entry.index) : { ok: true, value: { layers: [] } };
         const apiError = answer.ok ? serviceError(answer.value) : null;
-        if (!answer.ok || apiError) {
+        const unreadable = !answer.ok || apiError || (entry.service.layerId == null && !describesService(answer.value));
+        if (unreadable) {
             // An ArcGIS error in the answer is the service's own word; a bare HTTP refusal (which a firewall or a
             // proxy can also give) counts only when the item itself is gone or private too.
-            const definitive = answer.ok ? DEFINITIVE_ERRORS.has(apiError.code)
+            const definitive = answer.ok ? Boolean(apiError) && DEFINITIVE_ERRORS.has(apiError.code)
                 : definitiveFailure(answer.error) && await itemGone(fetchJson, entry.identity.itemId, options.http);
             if (definitive) {
                 stats.gone_services += 1;
-                slots[entry.index] = [copyRecord(entry.record, {}, { excluded: 'service-unavailable' })];
+                slots[entry.index] = entry.explicit ? [] : [copyRecord(entry.record, {}, { excluded: 'service-unavailable' })];
             } else if (known && known.size) {
                 stats.unreadable_services += 1;
-                const error = answer.ok ? new Error('ArcGIS service error ' + (apiError.code || '') + ': ' + apiError.message) : answer.error;
+                const error = !answer.ok ? answer.error : new Error(apiError
+                    ? 'ArcGIS service error ' + (apiError.code || '') + ': ' + apiError.message
+                    : 'ArcGIS service root did not describe its layers');
                 slots[entry.index] = failedRecords(entry.record, known, error);
             } else {
                 // Nothing is stored for it, so there is nothing to keep: it waits for a run that can read it.
@@ -669,10 +720,19 @@ async function expandServiceRecords(records, source, options = {}) {
             }
             continue;
         }
+        const leaves = entry.service.layerId == null ? leavesOf(answer.value) : [];
+        if (entry.explicit && leaves.length > 1) {
+            // The old-form records of a multi-layer service carry the item's title now: give them their layer's.
+            const names = new Map(leaves.map(leaf => [leaf.id, leaf.name]));
+            for (const explicit of entry.explicit) {
+                const name = names.get(explicit.identity.layerId);
+                if (name) explicit.record = Object.assign(explicit.record, { title: name });
+            }
+        }
         const expanded = expandService(entry.record, entry.identity, entry.service, answer.value, known, stats);
         if (!expanded) {
             stats.no_table_services += 1;
-            slots[entry.index] = [copyRecord(entry.record, {}, { excluded: 'no-table-layer' })];
+            slots[entry.index] = entry.explicit ? [] : [copyRecord(entry.record, {}, { excluded: 'no-table-layer' })];
             continue;
         }
         slots[entry.index] = expanded;
@@ -688,6 +748,9 @@ async function expandServiceRecords(records, source, options = {}) {
             continue;
         }
         if (key) seen.add(key);
+        const isStored = Boolean(identity) && Boolean(stored.get(identity.itemId)) &&
+            stored.get(identity.itemId).has(identity.layerId == null ? 'item' : String(identity.layerId));
+        Object.defineProperty(record, KNOWN, { value: isStored, enumerable: false, configurable: true });
         output.push(record);
     }
     Object.defineProperty(output, 'expansion', { value: stats, enumerable: false });

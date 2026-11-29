@@ -698,6 +698,78 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         }
     });
 
+    test('a root answer that lists neither layers nor tables is unreadable, so stored layers are kept', async () => {
+        for (const answer of [{ currentVersion: 11 }, { message: 'Forbidden' }]) {
+            const fetchJson = answers({ [ROOT + '?f=json']: answer });
+            const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
+            });
+            expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':1']);
+            for (const entry of records) {
+                expect((await adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })).status).toBe('failed');
+            }
+        }
+    });
+
+    test('a multi-layer service listed by one old-form record at its root keeps its parent and other layers', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'Sensor locations' }, { id: 1, name: 'Readings' },
+                { id: 2, name: 'Gateways' }], tables: [] }
+        });
+        const oldForm = serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0',
+            title: 'IoT Sensors'
+        });
+        const records = await adapter.expandServiceRecords([oldForm], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':0', ITEM_ID + ':1', ITEM_ID + ':2']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':item', ITEM_ID + ':1', ITEM_ID + ':2']);
+        expect(records.map(entry => entry.title)).toEqual(['Sensor locations', 'IoT Sensors', 'Readings', 'Gateways']);
+        expect(records.expansion.sibling_services).toBe(1);
+
+        // Nothing more is read when the old-form records already give back everything stored.
+        const quiet = answers({});
+        const alone = await adapter.expandServiceRecords([serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0'
+        })], getSource('oshawa-hub'), { fetchJson: quiet, knownKeys: [ITEM_ID + ':0'] });
+        expect(keys(alone)).toEqual([ITEM_ID + ':0']);
+        expect(quiet).not.toHaveBeenCalled();
+
+        // A root that cannot be read keeps the stored parent and layers as failures beside the old-form record.
+        const failing = answers({ [ROOT + '?f=json']: httpError(503) });
+        const kept = await adapter.expandServiceRecords([serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0'
+        })], getSource('oshawa-hub'), { fetchJson: failing, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':0', ITEM_ID + ':1'] });
+        expect(keys(kept).sort()).toEqual([ITEM_ID + ':0', ITEM_ID + ':1', ITEM_ID + ':item'].sort());
+    });
+
+    test('brings in the current layers of a service that renumbered all of its stored ones', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }] } });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':5', ITEM_ID + ':6']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':1']);
+        expect(records.expansion.renumbered_services).toBe(1);
+    });
+
+    test('a never-stored layer whose read errors waits, a stored one fails', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }] },
+            [ROOT + '/0?f=json']: { error: { code: 500, message: 'busy' } },
+            [ROOT + '/1?f=json']: { error: { code: 500, message: 'busy' } }
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: []
+        });
+        const results = await Promise.all(records.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
+        expect(results.map(result => result.reason)).toEqual(['layer-unreadable', 'layer-unreadable']);
+        const storedRecords = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
+        });
+        const storedResults = await Promise.all(storedRecords.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
+        expect(storedResults.map(result => result.status)).toEqual(['failed', 'failed']);
+    });
+
     test('a service that answers it is gone or private is excluded, so a verified sweep can remove it', async () => {
         for (const answer of [{ error: { code: 403, message: 'You do not have permissions' } },
             { error: { code: 499, message: 'Token Required' } }]) {
@@ -866,6 +938,7 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         }
         expect((await link('https://example.ca/video/tour.mp4')).format).toBe('MP4');
         expect((await link('https://maps.example.ca/geoserver/wms?service=WMS&request=GetCapabilities')).format).toBe('WMS');
+        expect((await link('https://ww3.yorkmaps.ca/arcgis/services/Markham/mapserver/wmsserver')).format).toBe('WMS');
     });
 
     test('a service root that no layer was resolved for is a failure, never a deletion or layers=null', async () => {
