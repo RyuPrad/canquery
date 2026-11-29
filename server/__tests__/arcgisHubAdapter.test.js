@@ -849,21 +849,31 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
             const result = await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson });
             expect(result).toEqual({ status: 'excluded', reason: 'layer-gone', externalId: stored });
         }
-        // A tile-only root (layers and tables null) lists no layer either.
-        const tiles = answers({
-            [ROOT + '/4?f=json']: { error: { code: 500, message: 'json' } },
-            [ROOT + '?f=json']: { layers: null, tables: null }
-        });
-        const tileRecords = await adapter.expandServiceRecords([atLayer(4)], getSource('oshawa-hub'), {
-            fetchJson: tiles, knownKeys: [ITEM_ID + ':item']
-        });
-        expect((await adapter.enrichRecord(tileRecords[0], getSource('oshawa-hub'), { fetchJson: tiles })).reason).toBe('layer-gone');
+    });
+
+    test('a record whose own layer id and link disagree is gone only when the root lists neither', async () => {
+        const feedRecord = atLayer(7, 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=5');
+        for (const [listing, status] of [[[{ id: 7 }], 'failed'], [[{ id: 5 }], 'failed'], [[{ id: 9 }], 'excluded']]) {
+            const fetchJson = answers({
+                [ROOT + '/7?f=json']: { error: { code: 500, message: 'json' } },
+                [ROOT + '?f=json']: { layers: listing, tables: [] }
+            });
+            const records = await adapter.expandServiceRecords([feedRecord], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [ITEM_ID + ':5']
+            });
+            expect(keys(records)).toEqual([ITEM_ID + ':5']);
+            expect((await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson })).status).toBe(status);
+        }
     });
 
     test('a stored layer whose read errors stays a failure while its service lists it or says nothing', async () => {
         const roots = [
             { layers: [{ id: 1272, name: 'Urban Growth' }], tables: [] },
             { layers: [], tables: [{ id: 1272, name: 'Urban Growth' }] },
+            // A listing without one layer id proves nothing: a service caught mid-republish, or tile-only.
+            { layers: [], tables: [] },
+            { layers: null, tables: null, capabilities: 'Map,TilesOnly' },
+            { layers: [{ name: 'No id' }], tables: [] },
             { error: { code: 500, message: 'Error handling service request' } },
             { error: { code: 404, message: 'Service not found' } },
             { currentVersion: 11 },
@@ -904,6 +914,34 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         });
         const results = await Promise.all(records.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
         expect(results.map(result => result.reason)).toEqual(['layer-gone', 'layer-gone', 'layer-unreadable']);
+        expect(fetchJson.mock.calls.filter(([url]) => url === ROOT + '?f=json')).toHaveLength(1);
+
+        // A root read that throws is shared too: both stored layers stay failures after one attempt.
+        const failing = answers({
+            [ROOT + '?f=json']: httpError(503),
+            [ROOT + '/1200?f=json']: { error: { code: 500, message: 'json' } },
+            [ROOT + '/1201?f=json']: { error: { code: 500, message: 'json' } }
+        });
+        const kept = await adapter.expandServiceRecords(feed.slice(0, 2), getSource('oshawa-hub'), {
+            fetchJson: failing, knownKeys: [ITEM_ID + ':1200', ITEM_ID + ':1201']
+        });
+        const keptResults = await Promise.all(kept.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson: failing })));
+        expect(keptResults.map(result => result.status)).toEqual(['failed', 'failed']);
+        expect(failing.mock.calls.filter(([url]) => url === ROOT + '?f=json')).toHaveLength(1);
+    });
+
+    test('reuses the root answer discover() read for a service listed at its root', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }] },
+            [ROOT + '/0?f=json']: { error: { code: 500, message: 'json' } },
+            [ROOT + '/1?f=json']: LAYER_JSON
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
+        });
+        const results = await Promise.all(records.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
+        // Layer 0 is still listed, so its error is this run's failure; the root was read once, by discover().
+        expect(results.map(result => result.status)).toEqual(['failed', 'included']);
         expect(fetchJson.mock.calls.filter(([url]) => url === ROOT + '?f=json')).toHaveLength(1);
     });
 

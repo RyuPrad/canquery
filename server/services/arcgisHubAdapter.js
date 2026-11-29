@@ -168,10 +168,11 @@ function definitiveFailure(error) {
     return error.code === 'UPSTREAM_JSON_STATUS' && DEFINITIVE_ERRORS.has(Number(error.status));
 }
 
-// Whether a readable service root says a layer is gone: it no longer lists the layer's id among its layers and
-// tables. A service republished with new layer ids leaves its items naming the old ones (Summerland, November
-// 2026), and some ArcGIS Server versions answer such an id with error 500 "json" rather than 400 or 404. A root
-// that cannot be read, or that does not describe its layers, says nothing. The run's cache reads each root once.
+// Whether a readable service root says a layer is gone: it lists layers or tables, but neither the layer that was
+// read nor the record's own layer id. A service republished with new layer ids leaves its items naming the old
+// ones (Summerland, November 2026), and some ArcGIS Server versions answer such an id with error 500 "json" rather
+// than 400 or 404. A root that cannot be read, does not describe its layers, or lists none (a service caught
+// mid-republish can) says nothing. The run's cache holds each root's answer, including those discover() read.
 async function layerGone(fetchJson, layer, http, cache) {
     const service = serviceInfo(layer.url);
     if (!service) return false;
@@ -184,8 +185,12 @@ async function layerGone(fetchJson, layer, http, cache) {
     }
     const result = await answer;
     if (!result.ok || serviceError(result.value) || !describesService(result.value)) return false;
-    const listed = array(result.value.layers).concat(array(result.value.tables));
-    return !listed.some(entry => entry && Number(entry.id) === Number(layer.id));
+    const listed = array(result.value.layers).concat(array(result.value.tables))
+        .map(entry => Number(entry && entry.id))
+        .filter(id => Number.isInteger(id) && id >= 0);
+    if (listed.length === 0) return false;
+    const ids = [layer.id, service.layerId].filter(id => id != null).map(Number);
+    return ids.length > 0 && !ids.some(id => listed.includes(id));
 }
 
 function identifierWithLayer(identifier, layerId) {
@@ -732,6 +737,11 @@ async function expandServiceRecords(records, source, options = {}) {
     const roots = pending.filter(entry => entry.service.layerId == null);
     const answers = await mapLimited(roots, options.rootConcurrency || ROOT_CONCURRENCY,
         entry => fetchJson(withJson(entry.service.root), options.http));
+    // The run's root answers, for enrichRecord()'s check of a stored layer that fails to read.
+    const rootAnswers = new Map();
+    roots.forEach((entry, position) => {
+        if (!rootAnswers.has(entry.service.root)) rootAnswers.set(entry.service.root, Promise.resolve(answers[position]));
+    });
     const metadataByIndex = new Map(roots.map((entry, position) => [entry.index, answers[position]]));
     for (const entry of pending) {
         const known = entry.known;
@@ -780,7 +790,6 @@ async function expandServiceRecords(records, source, options = {}) {
     }
     const seen = new Set();
     const output = [];
-    const rootAnswers = new Map();
     for (const original of slots.flat()) {
         // A shallow copy (own symbols included), so the caller's feed records are never changed.
         const record = { ...original };
