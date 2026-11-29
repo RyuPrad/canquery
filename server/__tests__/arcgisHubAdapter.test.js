@@ -743,6 +743,59 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         expect(keys(kept).sort()).toEqual([ITEM_ID + ':0', ITEM_ID + ':1', ITEM_ID + ':item'].sort());
     });
 
+    test('a tile-only service, which names its layers as null, is a link when stored and is left out otherwise', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { currentVersion: 11, layers: null, tables: null, capabilities: 'Map,TilesOnly' } });
+        const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item']
+        });
+        expect(stored.expansion.kept_service_links).toBe(1);
+        expect((await adapter.enrichRecord(stored[0], getSource('oshawa-hub'), { fetchJson })).value.resource.format).toBe('API');
+        const fresh = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect((await adapter.enrichRecord(fresh[0], getSource('oshawa-hub'), { fetchJson })).reason).toBe('no-table-layer');
+    });
+
+    test('a never-stored layer whose read throws waits, a stored one fails', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }] },
+            [ROOT + '/0?f=json']: httpError(503)
+        });
+        const fresh = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect((await adapter.enrichRecord(fresh[0], getSource('oshawa-hub'), { fetchJson })).reason).toBe('layer-unreadable');
+        const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':0']
+        });
+        await expect(adapter.enrichRecord(stored[0], getSource('oshawa-hub'), { fetchJson })).rejects.toThrow('503');
+    });
+
+    test('an old-form record keeps the renumbering rule to what is stored for its whole item', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }, { id: 2, name: 'C' }] } });
+        const records = await adapter.expandServiceRecords([serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0'
+        })], getSource('oshawa-hub'), { fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':7'] });
+        // Layer 7 is gone (swept); layers 1 and 2 are counted, not added, as for any known service.
+        expect(keys(records)).toEqual([ITEM_ID + ':0']);
+        expect(records.expansion.renumbered_services).toBe(0);
+        expect(records.expansion.extra_layers).toBe(2);
+    });
+
+    test('never changes the caller\'s feed records, and the kept parent lands on the item\'s page', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'Layer zero' }, { id: 1, name: 'Layer one' }] } });
+        const oldForm = serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0',
+            landingPage: 'https://city-oshawa.opendata.arcgis.com/datasets/' + ITEM_ID + '_0',
+            title: 'Item title'
+        });
+        const before = JSON.stringify(oldForm);
+        const records = await adapter.expandServiceRecords([oldForm], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':0', ITEM_ID + ':1']
+        });
+        expect(JSON.stringify(oldForm)).toBe(before);
+        expect(Object.getOwnPropertySymbols(oldForm)).toEqual([]);
+        const parent = records.find(entry => adapter.canonicalKey(adapter.identityFor(entry)) === ITEM_ID + ':item');
+        expect(parent.landingPage).toBe('https://city-oshawa.opendata.arcgis.com/datasets/' + ITEM_ID);
+        expect(records[0].title).toBe('Layer zero');
+    });
+
     test('brings in the current layers of a service that renumbered all of its stored ones', async () => {
         const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }] } });
         const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {

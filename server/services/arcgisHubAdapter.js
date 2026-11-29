@@ -429,7 +429,13 @@ async function enrichRecord(record, source, options = {}) {
     }
     let metadata = null;
     if (layer) {
-        metadata = await fetchJson(withJson(layer.url), options.http);
+        try {
+            metadata = await fetchJson(withJson(layer.url), options.http);
+        } catch (error) {
+            // Nothing stored for it to keep: it waits for a run that can read it, without using the allowance.
+            if (record[KNOWN] === false) return { status: 'excluded', reason: 'layer-unreadable', externalId: canonicalKey(identity) };
+            throw error;
+        }
         const apiError = serviceError(metadata);
         if (apiError && DEFINITIVE_ERRORS.has(apiError.code)) {
             return { status: 'excluded', reason: 'service-unavailable', externalId: canonicalKey(identity) };
@@ -590,12 +596,13 @@ function layerRecord(record, itemId, leaf, root, titled, shared) {
 // - an item's stored layers come back, as long as the service still lists them (other leaves are counted);
 // - an item CanQuery has never stored gets every leaf, as the feeds listed them before.
 // Returns null when the item has nothing to publish (no table or feature layer and nothing stored).
-function expandService(record, identity, service, metadata, stored, stats) {
+function expandService(record, identity, service, metadata, stored, stats, allStored = stored, covered = []) {
     const shared = { item: null };
     const known = stored || new Set();
     const leaves = service.layerId != null ? [{ id: service.layerId, name: '' }] : leavesOf(metadata);
     const output = [];
-    const used = new Set();
+    // Layers the feed's old-form records already give back count as used.
+    const used = new Set(covered);
     if (known.has('item')) {
         if (leaves.length === 1) {
             stats.kept_item_level += 1;
@@ -611,7 +618,10 @@ function expandService(record, identity, service, metadata, stored, stats) {
     const storedLayers = new Set(Array.from(known).filter(layer => layer !== 'item'));
     const listed = leaves.filter(leaf => storedLayers.has(String(leaf.id)));
     // A service whose stored layers it no longer lists at all was renumbered: its current leaves come in.
-    const renumbered = storedLayers.size > 0 && listed.length === 0 && !known.has('item');
+    const everything = allStored || new Set();
+    const everyLayer = Array.from(everything).filter(layer => layer !== 'item');
+    const renumbered = everyLayer.length > 0 && !everything.has('item') &&
+        !leaves.some(leaf => everyLayer.includes(String(leaf.id)));
     if (renumbered) stats.renumbered_services += 1;
     const chosen = known.size === 0 || renumbered ? leaves : listed;
     for (const leaf of chosen) {
@@ -631,9 +641,10 @@ function failedRecords(record, stored, error) {
     }, { failed: true, error }));
 }
 
-// A root answer describes the service only when it lists layers or tables (an empty list included).
+// A root answer describes the service only when it names its layers or tables, even as empty or null (a
+// tile-only service answers "layers": null); an answer without either key says nothing about them.
 function describesService(metadata) {
-    return Boolean(metadata) && (Array.isArray(metadata.layers) || Array.isArray(metadata.tables));
+    return Boolean(metadata) && typeof metadata === 'object' && ('layers' in metadata || 'tables' in metadata);
 }
 
 async function expandServiceRecords(records, source, options = {}) {
@@ -684,10 +695,11 @@ async function expandServiceRecords(records, source, options = {}) {
         if (missing.size === 0) continue;
         stats.sibling_services += 1;
         const record = copyRecord(template.record, {
-            identifier: collapse(template.record.identifier).replace(/[?&](?:sublayer|layers)=[0-9]+(?=&|$)/gi, '')
+            identifier: collapse(template.record.identifier).replace(/[?&](?:sublayer|layers)=[0-9]+(?=&|$)/gi, ''),
+            landingPage: collapse(template.record.landingPage).replace(new RegExp('(/' + itemId + ')_\\d+(?=/|$|[?#])', 'i'), '$1')
         });
         pending.push({ index: slots.length, record, identity: { itemId, layerId: null }, service: template.service,
-            known: missing, explicit: entries });
+            known: missing, allStored: known, explicit: entries });
         slots.push(null);
     }
     const roots = pending.filter(entry => entry.service.layerId == null);
@@ -726,10 +738,12 @@ async function expandServiceRecords(records, source, options = {}) {
             const names = new Map(leaves.map(leaf => [leaf.id, leaf.name]));
             for (const explicit of entry.explicit) {
                 const name = names.get(explicit.identity.layerId);
-                if (name) explicit.record = Object.assign(explicit.record, { title: name });
+                const position = parsed.indexOf(explicit);
+                if (name && position >= 0) slots[position] = [{ ...explicit.record, title: name }];
             }
         }
-        const expanded = expandService(entry.record, entry.identity, entry.service, answer.value, known, stats);
+        const expanded = expandService(entry.record, entry.identity, entry.service, answer.value, known, stats,
+            entry.allStored || known, entry.explicit ? entry.explicit.map(explicit => explicit.identity.layerId) : []);
         if (!expanded) {
             stats.no_table_services += 1;
             slots[entry.index] = entry.explicit ? [] : [copyRecord(entry.record, {}, { excluded: 'no-table-layer' })];
@@ -739,7 +753,9 @@ async function expandServiceRecords(records, source, options = {}) {
     }
     const seen = new Set();
     const output = [];
-    for (const record of slots.flat()) {
+    for (const original of slots.flat()) {
+        // A shallow copy (own symbols included), so the caller's feed records are never changed.
+        const record = { ...original };
         const identity = identityFor(record);
         const key = identity ? canonicalKey(identity) : null;
         // A layer the feed still lists in the old form keeps that record; a copy never replaces it.
