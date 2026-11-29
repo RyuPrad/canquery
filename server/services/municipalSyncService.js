@@ -41,6 +41,11 @@ async function mapConcurrent(rows, concurrency, callback) {
     return results;
 }
 
+async function listStoredExternalIds(db, sourceId) {
+    const result = await db.query('SELECT external_id FROM dataset_sources WHERE source_id = $1', [sourceId]);
+    return result.rows.map(row => row.external_id);
+}
+
 async function previewCatalogueDiff(db, sourceId, admittedExternalIds, keptExternalIds) {
     const result = await db.query(`
         WITH existing AS (
@@ -73,6 +78,7 @@ async function syncMunicipalSource(source, {
     maxFailureFraction = 0.05,
     compareCatalogue = false,
     sourceAdapter,
+    knownKeys,
     log = console
 } = {}) {
     const startedAt = new Date();
@@ -82,7 +88,11 @@ async function syncMunicipalSource(source, {
     const adapter = sourceAdapter || getSourceAdapter(source.kind);
     if (!dryRun) await upsertCatalogSource(pool, source);
     try {
-        const discovered = await adapter.discover(source, { fetchJson });
+        // An adapter that maps changed upstream records back to the identities already stored reads them first.
+        const storedKeys = adapter.usesKnownKeys
+            ? (knownKeys || await listStoredExternalIds(pool, source.id))
+            : undefined;
+        const discovered = await adapter.discover(source, { fetchJson, knownKeys: storedKeys, limit });
         const records = limit == null ? discovered : discovered.slice(0, limit);
         const results = await mapConcurrent(records, concurrency, record => adapter.enrichRecord(record, source, { fetchJson }));
         const included = results.filter(result => result && result.status === 'included').map(result => result.value);
@@ -106,6 +116,7 @@ async function syncMunicipalSource(source, {
         summary = {
             source_id: source.id,
             discovered: discovered.length,
+            ...(discovered.expansion ? { expansion: discovered.expansion } : {}),
             processed: records.length,
             included: included.length,
             excluded: excluded.length,

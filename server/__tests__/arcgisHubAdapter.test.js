@@ -16,7 +16,7 @@ function record(overrides = {}) {
         modified: '2026-08-01T00:00:00Z',
         distribution: [{
             format: 'ArcGIS GeoServices REST API',
-            accessURL: 'https://services.arcgis.com/example/FeatureServer/2'
+            accessURL: 'https://services.arcgis.com/example/arcgis/rest/services/Roads/FeatureServer/2'
         }],
         ...overrides
     };
@@ -56,7 +56,7 @@ describe('ArcGIS Hub adapter', () => {
             placeId: 'ca-on-oshawa', relationship: 'direct', includesDescendants: false
         }));
         expect(result.value.map).toEqual(expect.objectContaining({
-            geometryType: 'polyline', serviceUrl: 'https://services.arcgis.com/example/FeatureServer/2'
+            geometryType: 'polyline', serviceUrl: 'https://services.arcgis.com/example/arcgis/rest/services/Roads/FeatureServer/2'
         }));
         expect(result.value.source.licenseUrl).toMatch(/Oshawa\.pdf$/);
         expect(result.value.source.isAuthoritative).toBe(true);
@@ -569,5 +569,476 @@ describe('ArcGIS Hub adapter', () => {
     test('extracts canonical item/layer identities and strips unsafe markup', () => {
         expect(adapter.identityFor(record())).toEqual({ itemId: ITEM_ID, layerId: 2 });
         expect(adapter.htmlToText('<p>A &amp; B</p><style>x</style><script>y</script>')).toBe('A & B');
+    });
+});
+
+describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () => {
+    const ROOT = 'https://services6.arcgis.com/org/arcgis/rest/services/Paramedics/FeatureServer';
+    const ITEM_JSON = { owner: 'OshawaGIS', type: 'Feature Service', tags: [] };
+    const LAYER_JSON = {
+        type: 'Table', objectIdField: 'OBJECTID',
+        fields: [{ name: 'OBJECTID', alias: 'Object ID', type: 'esriFieldTypeOID' }]
+    };
+
+    function serviceRecord(overrides = {}) {
+        return record({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID,
+            landingPage: 'https://city-oshawa.opendata.arcgis.com/maps/' + ITEM_ID + '_0',
+            title: 'Paramedics Events, Responses and Transports',
+            spatial: null,
+            distribution: [
+                { format: 'Web Page', accessURL: 'https://city-oshawa.opendata.arcgis.com/maps/' + ITEM_ID + '_0' },
+                { format: 'ArcGIS GeoServices REST API', accessURL: ROOT }
+            ],
+            ...overrides
+        });
+    }
+
+    // Answers exactly the URLs a test expects; anything else is a test failure.
+    function answers(map) {
+        return jest.fn(async url => {
+            if (url.includes('/sharing/rest/content/items/')) return ITEM_JSON;
+            if (Object.prototype.hasOwnProperty.call(map, url)) {
+                const value = map[url];
+                if (value instanceof Error) throw value;
+                return value;
+            }
+            throw new Error('unexpected request ' + url);
+        });
+    }
+
+    function keys(records) {
+        return records.map(entry => adapter.canonicalKey(adapter.identityFor(entry)));
+    }
+
+    function httpError(status) {
+        const error = new Error('upstream JSON returned ' + status);
+        error.code = status === 429 || status >= 500 ? 'UPSTREAM_JSON_RETRY' : 'UPSTREAM_JSON_STATUS';
+        error.status = status;
+        return error;
+    }
+
+    test('maps a single-table service back to the layer CanQuery stores, whatever the landing page says', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [], tables: [{ id: 8, name: 'Paramedics Events' }] },
+            [ROOT + '/8?f=json']: LAYER_JSON
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':8']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':8']);
+        expect(records[0].title).toBe('Paramedics Events, Responses and Transports');
+
+        const result = await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson });
+        expect(result.status).toBe('included');
+        expect(result.value.externalId).toBe(ITEM_ID + ':8');
+        expect(result.value.dataset.id).toBe('arcgis-' + ITEM_ID + '-8');
+        expect(result.value.resource.url).toBe('https://hub.arcgis.com/api/download/v1/items/' + ITEM_ID + '/csv?layers=8');
+        expect(fetchJson).toHaveBeenCalledWith(ROOT + '/8?f=json', undefined);
+    });
+
+    test('keeps a stored item-level identity and gives it the single layer for its download', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 3, name: 'Roads', type: 'Feature Layer' }], tables: [] },
+            [ROOT + '/3?f=json']: { ...LAYER_JSON, type: 'Feature Layer', geometryType: 'esriGeometryPolyline' }
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':item']);
+        expect(records.expansion.kept_item_level).toBe(1);
+
+        const result = await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson });
+        expect(result.value.externalId).toBe(ITEM_ID + ':item');
+        expect(result.value.resource.url).toBe('https://hub.arcgis.com/api/download/v1/items/' + ITEM_ID + '/csv?layers=3');
+        expect(result.value.map.serviceUrl).toBe(ROOT + '/3');
+    });
+
+    test('lists every leaf of a new multi-layer service under its own name and page', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: {
+                layers: [
+                    { id: 2, name: 'Street lights', subLayerIds: [0, 1] },
+                    { id: 0, name: 'Street Light Conduit' },
+                    { id: 1, name: 'Street Light Power Supply' }
+                ],
+                tables: []
+            }
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':1']);
+        expect(records.map(entry => entry.title)).toEqual(['Street Light Conduit', 'Street Light Power Supply']);
+        expect(records[1].landingPage).toBe('https://city-oshawa.opendata.arcgis.com/maps/' + ITEM_ID + '_1');
+        expect(records[1].distribution[1].accessURL).toBe(ROOT + '/1');
+    });
+
+    test('brings back only the stored layers of a known service and reports the others', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 5, name: 'A' }, { id: 6, name: 'B' }, { id: 7, name: 'C' }] }
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':5', ITEM_ID + ':7']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':5', ITEM_ID + ':7']);
+        expect(records.expansion.extra_layers).toBe(1);
+    });
+
+    test('a service that cannot be read this run keeps every stored layer as a failure, not a deletion', async () => {
+        for (const answer of [{ error: { code: 500, message: 'Internal error' } }, httpError(503)]) {
+            const fetchJson = answers({ [ROOT + '?f=json']: answer });
+            const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
+            });
+            expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':1']);
+            for (const entry of records) {
+                const result = await adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson });
+                expect(result.status).toBe('failed');
+            }
+            expect(records.expansion.unreadable_services).toBe(1);
+        }
+    });
+
+    test('a root answer that lists neither layers nor tables is unreadable, so stored layers are kept', async () => {
+        for (const answer of [{ currentVersion: 11 }, { message: 'Forbidden' }]) {
+            const fetchJson = answers({ [ROOT + '?f=json']: answer });
+            const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
+            });
+            expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':1']);
+            for (const entry of records) {
+                expect((await adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })).status).toBe('failed');
+            }
+        }
+    });
+
+    test('a multi-layer service listed by one old-form record at its root keeps its parent and other layers', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'Sensor locations' }, { id: 1, name: 'Readings' },
+                { id: 2, name: 'Gateways' }], tables: [] }
+        });
+        const oldForm = serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0',
+            title: 'IoT Sensors'
+        });
+        const records = await adapter.expandServiceRecords([oldForm], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':0', ITEM_ID + ':1', ITEM_ID + ':2']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':item', ITEM_ID + ':1', ITEM_ID + ':2']);
+        expect(records.map(entry => entry.title)).toEqual(['Sensor locations', 'IoT Sensors', 'Readings', 'Gateways']);
+        expect(records.expansion.sibling_services).toBe(1);
+
+        // Nothing more is read when the old-form records already give back everything stored.
+        const quiet = answers({});
+        const alone = await adapter.expandServiceRecords([serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0'
+        })], getSource('oshawa-hub'), { fetchJson: quiet, knownKeys: [ITEM_ID + ':0'] });
+        expect(keys(alone)).toEqual([ITEM_ID + ':0']);
+        expect(quiet).not.toHaveBeenCalled();
+
+        // A root that cannot be read keeps the stored parent and layers as failures beside the old-form record.
+        const failing = answers({ [ROOT + '?f=json']: httpError(503) });
+        const kept = await adapter.expandServiceRecords([serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0'
+        })], getSource('oshawa-hub'), { fetchJson: failing, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':0', ITEM_ID + ':1'] });
+        expect(keys(kept).sort()).toEqual([ITEM_ID + ':0', ITEM_ID + ':1', ITEM_ID + ':item'].sort());
+    });
+
+    test('a tile-only service, which names its layers as null, is a link when stored and is left out otherwise', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { currentVersion: 11, layers: null, tables: null, capabilities: 'Map,TilesOnly' } });
+        const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item']
+        });
+        expect(stored.expansion.kept_service_links).toBe(1);
+        expect((await adapter.enrichRecord(stored[0], getSource('oshawa-hub'), { fetchJson })).value.resource.format).toBe('API');
+        const fresh = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect((await adapter.enrichRecord(fresh[0], getSource('oshawa-hub'), { fetchJson })).reason).toBe('no-table-layer');
+    });
+
+    test('a never-stored layer whose read throws waits, a stored one fails', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }] },
+            [ROOT + '/0?f=json']: httpError(503)
+        });
+        const fresh = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect((await adapter.enrichRecord(fresh[0], getSource('oshawa-hub'), { fetchJson })).reason).toBe('layer-unreadable');
+        const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':0']
+        });
+        await expect(adapter.enrichRecord(stored[0], getSource('oshawa-hub'), { fetchJson })).rejects.toThrow('503');
+    });
+
+    test('an old-form record keeps the renumbering rule to what is stored for its whole item', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }, { id: 2, name: 'C' }] } });
+        const records = await adapter.expandServiceRecords([serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0'
+        })], getSource('oshawa-hub'), { fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':7'] });
+        // Layer 7 is gone (swept); layers 1 and 2 are counted, not added, as for any known service.
+        expect(keys(records)).toEqual([ITEM_ID + ':0']);
+        expect(records.expansion.renumbered_services).toBe(0);
+        expect(records.expansion.extra_layers).toBe(2);
+    });
+
+    test('never changes the caller\'s feed records, and the kept parent lands on the item\'s page', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'Layer zero' }, { id: 1, name: 'Layer one' }] } });
+        const oldForm = serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0',
+            landingPage: 'https://city-oshawa.opendata.arcgis.com/datasets/' + ITEM_ID + '_0',
+            title: 'Item title'
+        });
+        const before = JSON.stringify(oldForm);
+        const records = await adapter.expandServiceRecords([oldForm], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':0', ITEM_ID + ':1']
+        });
+        expect(JSON.stringify(oldForm)).toBe(before);
+        expect(Object.getOwnPropertySymbols(oldForm)).toEqual([]);
+        const parent = records.find(entry => adapter.canonicalKey(adapter.identityFor(entry)) === ITEM_ID + ':item');
+        expect(parent.landingPage).toBe('https://city-oshawa.opendata.arcgis.com/datasets/' + ITEM_ID);
+        expect(records[0].title).toBe('Layer zero');
+    });
+
+    test('brings in the current layers of a service that renumbered all of its stored ones', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }] } });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':5', ITEM_ID + ':6']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':0', ITEM_ID + ':1']);
+        expect(records.expansion.renumbered_services).toBe(1);
+    });
+
+    test('a never-stored layer whose read errors waits, a stored one fails', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }] },
+            [ROOT + '/0?f=json']: { error: { code: 500, message: 'busy' } },
+            [ROOT + '/1?f=json']: { error: { code: 500, message: 'busy' } }
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: []
+        });
+        const results = await Promise.all(records.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
+        expect(results.map(result => result.reason)).toEqual(['layer-unreadable', 'layer-unreadable']);
+        const storedRecords = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
+        });
+        const storedResults = await Promise.all(storedRecords.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
+        expect(storedResults.map(result => result.status)).toEqual(['failed', 'failed']);
+    });
+
+    test('a service that answers it is gone or private is excluded, so a verified sweep can remove it', async () => {
+        for (const answer of [{ error: { code: 403, message: 'You do not have permissions' } },
+            { error: { code: 499, message: 'Token Required' } }]) {
+            const fetchJson = answers({ [ROOT + '?f=json']: answer });
+            const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [ITEM_ID + ':0']
+            });
+            const result = await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson });
+            expect(result).toEqual({ status: 'excluded', reason: 'service-unavailable', externalId: ITEM_ID + ':item' });
+        }
+    });
+
+    test('a bare HTTP refusal counts as gone only when the item itself is gone', async () => {
+        const itemUrl = 'https://www.arcgis.com/sharing/rest/content/items/' + ITEM_ID + '?f=json';
+        const gone = jest.fn(async url => {
+            if (url === ROOT + '?f=json') throw httpError(404);
+            if (url === itemUrl) return { error: { code: 400, message: 'Item does not exist or is inaccessible.' } };
+            throw new Error('unexpected request ' + url);
+        });
+        const goneRecords = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson: gone, knownKeys: [ITEM_ID + ':0']
+        });
+        expect(goneRecords.expansion.gone_services).toBe(1);
+        expect((await adapter.enrichRecord(goneRecords[0], getSource('oshawa-hub'), { fetchJson: gone })).reason)
+            .toBe('service-unavailable');
+
+        // A firewall's 403 in front of a service whose item still answers keeps the stored layers.
+        const blocked = answers({ [ROOT + '?f=json']: httpError(403) });
+        const blockedRecords = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson: blocked, knownKeys: [ITEM_ID + ':0']
+        });
+        expect(keys(blockedRecords)).toEqual([ITEM_ID + ':0']);
+        expect((await adapter.enrichRecord(blockedRecords[0], getSource('oshawa-hub'), { fetchJson: blocked })).status).toBe('failed');
+    });
+
+    test('an unreadable service CanQuery stores nothing for waits, without using the failure allowance', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: httpError(503) });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect(records.expansion.unreadable_new).toBe(1);
+        expect(await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson }))
+            .toEqual({ status: 'excluded', reason: 'service-unreadable', externalId: ITEM_ID + ':item' });
+    });
+
+    test('keeps a stored parent record of a multi-layer service as a link to the service, beside its layers', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 2, name: 'Plan' }, { id: 3, name: 'Map' }], tables: [] },
+            [ROOT + '/2?f=json']: LAYER_JSON,
+            [ROOT + '/3?f=json']: LAYER_JSON
+        });
+        const withLayers = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':2', ITEM_ID + ':3']
+        });
+        expect(keys(withLayers)).toEqual([ITEM_ID + ':item', ITEM_ID + ':2', ITEM_ID + ':3']);
+        expect(withLayers.expansion).toEqual(expect.objectContaining({ kept_service_links: 1, expanded_layers: 2, extra_layers: 0 }));
+        const parent = await adapter.enrichRecord(withLayers[0], getSource('oshawa-hub'), { fetchJson });
+        expect(parent.value.externalId).toBe(ITEM_ID + ':item');
+        expect(parent.value.resource).toEqual(expect.objectContaining({ format: 'API', url: ROOT, sizeBytes: null }));
+        expect(parent.value.map).toBeNull();
+
+        const parentOnly = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item']
+        });
+        expect(keys(parentOnly)).toEqual([ITEM_ID + ':item']);
+        expect(parentOnly.expansion.extra_layers).toBe(2);
+    });
+
+    test('keeps both a stored item-level record and a stored layer of a single-layer service', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [], tables: [{ id: 0, name: 'Table' }] } });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item', ITEM_ID + ':0']
+        });
+        expect(keys(records)).toEqual([ITEM_ID + ':item', ITEM_ID + ':0']);
+    });
+
+    test('a tile-only or empty service is a link when stored and is excluded when not', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { currentVersion: 11, layers: [], tables: [] } });
+        const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':item']
+        });
+        expect((await adapter.enrichRecord(stored[0], getSource('oshawa-hub'), { fetchJson })).value.resource.format).toBe('API');
+        const fresh = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect(fresh.expansion.no_table_services).toBe(1);
+        expect((await adapter.enrichRecord(fresh[0], getSource('oshawa-hub'), { fetchJson })).reason).toBe('no-table-layer');
+    });
+
+    test('a layer read that errors is a failure unless the error says the service is gone', async () => {
+        const fetchJson = answers({ [ROOT + '/0?f=json']: { error: { code: 500, message: 'Unable to complete operation' } } });
+        const oldForm = record({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0',
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: ROOT + '/0' }]
+        });
+        expect((await adapter.enrichRecord(oldForm, getSource('oshawa-hub'), { fetchJson })).status).toBe('failed');
+        const gone = answers({ [ROOT + '/0?f=json']: { error: { code: 403, message: 'No permission' } } });
+        expect(await adapter.enrichRecord(oldForm, getSource('oshawa-hub'), { fetchJson: gone }))
+            .toEqual({ status: 'excluded', reason: 'service-unavailable', externalId: ITEM_ID + ':0' });
+    });
+
+    test('reads an old-form layer whose GeoServices link now names the service root at that layer', async () => {
+        const fetchJson = answers({ [ROOT + '/4?f=json']: LAYER_JSON });
+        const result = await adapter.enrichRecord(record({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=4',
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: ROOT }]
+        }), getSource('oshawa-hub'), { fetchJson });
+        expect(result.value.externalId).toBe(ITEM_ID + ':4');
+        expect(result.value.resource.url).toBe('https://hub.arcgis.com/api/download/v1/items/' + ITEM_ID + '/csv?layers=4');
+    });
+
+    test('reads only the roots of the records a limited run takes', async () => {
+        const fetchJson = jest.fn(async url => url === 'https://feed.example/data.json'
+            ? { dataset: [serviceRecord(), serviceRecord({ identifier: 'https://www.arcgis.com/home/item.html?id=' + 'b'.repeat(32) })] }
+            : { layers: [{ id: 0, name: 'A' }] });
+        const records = await adapter.discover({ ...getSource('oshawa-hub'), catalogUrl: 'https://feed.example/data.json' },
+            { fetchJson, knownKeys: [], limit: 1 });
+        expect(keys(records)).toEqual([ITEM_ID + ':0']);
+        expect(fetchJson).toHaveBeenCalledTimes(2);
+    });
+
+    test('a document link labelled as a GeoServices URL stays a download-only record with its real link', async () => {
+        const fetchJson = answers({});
+        const documentRecord = serviceRecord({
+            landingPage: 'https://open.moncton.ca/documents/' + ITEM_ID,
+            distribution: [
+                { format: 'Web Page', accessURL: 'https://open.moncton.ca/documents/' + ITEM_ID },
+                { format: 'ArcGIS GeoServices REST API', accessURL: 'https://www5.moncton.ca/docs/2022-05-02 Agenda.pdf' }
+            ]
+        });
+        const records = await adapter.expandServiceRecords([documentRecord], getSource('oshawa-hub'), { fetchJson, knownKeys: [] });
+        expect(records).toEqual([documentRecord]);
+        fetchJson.mockImplementation(async () => ({ owner: 'OshawaGIS', type: 'Document Link', size: 512 }));
+        const result = await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson });
+        expect(result.status).toBe('included');
+        expect(result.value.externalId).toBe(ITEM_ID + ':item');
+        expect(result.value.resource).toEqual(expect.objectContaining({
+            format: 'PDF', url: 'https://www5.moncton.ca/docs/2022-05-02%20Agenda.pdf', sizeBytes: null
+        }));
+        expect(result.value.map).toBeNull();
+        expect(fetchJson).toHaveBeenCalledTimes(1);
+
+        const archive = await adapter.enrichRecord(serviceRecord({ distribution: [
+            { format: 'ArcGIS GeoServices REST API', accessURL: 'https://metrolinx.tmix.se/gtfs/gtfs-milton.zip' }
+        ] }), getSource('oshawa-hub'), { fetchJson });
+        expect(archive.value.resource).toEqual(expect.objectContaining({ format: 'ZIP' }));
+        const tiles = await adapter.enrichRecord(serviceRecord({ distribution: [{
+            format: 'ArcGIS GeoServices REST API',
+            accessURL: 'https://tiles.arcgis.com/tiles/x/arcgis/rest/services/Contours/VectorTileServer'
+        }] }), getSource('oshawa-hub'), { fetchJson });
+        expect(tiles.value.resource).toEqual(expect.objectContaining({
+            format: 'API', url: 'https://tiles.arcgis.com/tiles/x/arcgis/rest/services/Contours/VectorTileServer'
+        }));
+        const nothing = await adapter.enrichRecord(serviceRecord({ distribution: [
+            { format: 'Web Page', accessURL: 'https://open.moncton.ca/documents/' + ITEM_ID }
+        ] }), getSource('oshawa-hub'), { fetchJson });
+        expect(nothing).toEqual({ status: 'excluded', reason: 'not-loadable', externalId: ITEM_ID + ':item' });
+
+        const link = async (accessURL) => (await adapter.enrichRecord(serviceRecord({
+            landingPage: 'https://open.moncton.ca/documents/' + ITEM_ID,
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL }]
+        }), getSource('oshawa-hub'), { fetchJson })).value.resource;
+        // The link is kept as given, double spaces included; one that is not http(s) gives way to the page.
+        expect((await link('https://www5.moncton.ca/docs/2020-06-25  Z-213.pdf')).url)
+            .toBe('https://www5.moncton.ca/docs/2020-06-25%20%20Z-213.pdf');
+        for (const broken of ['httsp://www5.moncton.ca/a.pdf', 'ftp://ftp.moncton.ca/a.pdf', 'https://Affordable Housing Rates']) {
+            expect(await link(broken)).toEqual(expect.objectContaining({
+                url: 'https://open.moncton.ca/documents/' + ITEM_ID, format: 'HTML'
+            }));
+        }
+        expect((await link('https://example.ca/video/tour.mp4')).format).toBe('MP4');
+        expect((await link('https://maps.example.ca/geoserver/wms?service=WMS&request=GetCapabilities')).format).toBe('WMS');
+        expect((await link('https://ww3.yorkmaps.ca/arcgis/services/Markham/mapserver/wmsserver')).format).toBe('WMS');
+    });
+
+    test('a service root that no layer was resolved for is a failure, never a deletion or layers=null', async () => {
+        const fetchJson = answers({});
+        const result = await adapter.enrichRecord(serviceRecord(), getSource('oshawa-hub'), { fetchJson });
+        expect(result.status).toBe('failed');
+    });
+
+    test('keeps the old-form record when a feed lists a layer both ways, and passes old-form records through', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'Roads' }] } });
+        const oldForm = record({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=0',
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: ROOT + '/0' }]
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord(), oldForm], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':0']
+        });
+        expect(records).toEqual([oldForm]);
+        expect(records.expansion.duplicates).toBe(1);
+    });
+
+    test('checks configured unavailable services before reading their root', async () => {
+        const fetchJson = answers({});
+        const unavailable = serviceRecord({
+            publisher: { name: 'City of Abbotsford' },
+            license: null,
+            distribution: [{
+                format: 'ArcGIS GeoServices REST API',
+                accessURL: 'https://maps.abbotsford.ca/arcgis/rest/services/GeocortexExt/Public/MapServer'
+            }]
+        });
+        const records = await adapter.expandServiceRecords([unavailable], getSource('abbotsford-hub'), { fetchJson, knownKeys: [] });
+        expect(records).toEqual([unavailable]);
+        expect(fetchJson).not.toHaveBeenCalled();
+    });
+
+    test('treats only REST feature and map services as services', () => {
+        expect(adapter.serviceInfo(ROOT)).toEqual({ root: ROOT, layerId: null, url: ROOT });
+        expect(adapter.serviceInfo(ROOT + '/4/')).toEqual({ root: ROOT, layerId: 4, url: ROOT + '/4' });
+        expect(adapter.serviceInfo('https://maps.example.ca/arcgis/rest/services/Base/MapServer/12?f=json'))
+            .toEqual(expect.objectContaining({ layerId: 12 }));
+        for (const other of ['https://example.ca/doc.pdf', 'https://metrolinx.tmix.se/gtfs/gtfs-milton.zip',
+            'https://tiles.arcgis.com/tiles/x/arcgis/rest/services/Contours/VectorTileServer',
+            'https://utility.arcgis.com/usrsvcs/servers/x/rest/services/ElevationData/DSM_1m/ImageServer']) {
+            expect(adapter.serviceInfo(other)).toBeNull();
+        }
+        expect(adapter.leavesOf({ layers: [{ id: 1, name: 'A', type: 'Annotation Layer' }, { id: 2, name: 'B' }] }))
+            .toEqual([{ id: 2, name: 'B' }]);
     });
 });
