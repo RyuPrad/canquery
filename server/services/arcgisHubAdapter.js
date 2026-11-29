@@ -11,6 +11,8 @@ const SERVICE_RE = /^(https?:\/\/[^?#]*\/rest\/services\/[^?#]*?\/(?:FeatureServ
 const RESOLVED = Symbol('arcgis.resolved');
 // discover() also says, on every record it returns, whether CanQuery stores its identity (non-enumerable).
 const KNOWN = Symbol('arcgis.known');
+// ... and gives the run's records one shared cache of service-root answers, for enrichRecord()'s layer check.
+const ROOTS = Symbol('arcgis.roots');
 // ArcGIS answers these error codes (and HTTP statuses) for a service that is gone, private or forbidden.
 const DEFINITIVE_ERRORS = new Set([400, 403, 404, 498, 499]);
 const ROOT_CONCURRENCY = 2;
@@ -164,6 +166,31 @@ async function itemGone(fetchJson, itemId, http) {
 function definitiveFailure(error) {
     if (!error) return false;
     return error.code === 'UPSTREAM_JSON_STATUS' && DEFINITIVE_ERRORS.has(Number(error.status));
+}
+
+// Whether a readable service root says a layer is gone: it lists layers or tables, but neither the layer that was
+// read nor the record's own layer id. A service republished with new layer ids leaves its items naming the old
+// ones (Summerland, November 2026), and some ArcGIS Server versions answer such an id with error 500 "json" rather
+// than 400 or 404. A root that cannot be read, does not describe its layers, or lists none (a service caught
+// mid-republish can) says nothing. The run's cache holds each root's answer, including those discover() read.
+async function layerGone(fetchJson, layer, http, cache) {
+    const service = serviceInfo(layer.url);
+    if (!service) return false;
+    let answer = cache ? cache.get(service.root) : null;
+    if (!answer) {
+        answer = Promise.resolve()
+            .then(() => fetchJson(withJson(service.root), http))
+            .then(value => ({ ok: true, value }), error => ({ ok: false, error }));
+        if (cache) cache.set(service.root, answer);
+    }
+    const result = await answer;
+    if (!result.ok || serviceError(result.value) || !describesService(result.value)) return false;
+    const listed = array(result.value.layers).concat(array(result.value.tables))
+        .map(entry => Number(entry && entry.id))
+        .filter(id => Number.isInteger(id) && id >= 0);
+    if (listed.length === 0) return false;
+    const ids = [layer.id, service.layerId].filter(id => id != null).map(Number);
+    return ids.length > 0 && !ids.some(id => listed.includes(id));
 }
 
 function identifierWithLayer(identifier, layerId) {
@@ -444,6 +471,11 @@ async function enrichRecord(record, source, options = {}) {
             // Nothing stored for it to keep: it waits for a run that can read it, without using the allowance.
             return { status: 'excluded', reason: 'layer-unreadable', externalId: canonicalKey(identity) };
         }
+        // A stored layer its service no longer lists is gone: excluded, so the sweep removes it within the
+        // source's usual limit. Any other error is this run's failure, and the stored layer is kept.
+        if (apiError && await layerGone(fetchJson, layer, options.http, record[ROOTS])) {
+            return { status: 'excluded', reason: 'layer-gone', externalId: canonicalKey(identity) };
+        }
         if (apiError) return { status: 'failed', error: new Error('ArcGIS layer error ' + (apiError.code || '') + ': ' + apiError.message) };
         if (!serviceIsLeaf(metadata)) return { status: 'excluded', reason: 'non-leaf-layer', externalId: canonicalKey(identity) };
     }
@@ -705,6 +737,11 @@ async function expandServiceRecords(records, source, options = {}) {
     const roots = pending.filter(entry => entry.service.layerId == null);
     const answers = await mapLimited(roots, options.rootConcurrency || ROOT_CONCURRENCY,
         entry => fetchJson(withJson(entry.service.root), options.http));
+    // The run's root answers, for enrichRecord()'s check of a stored layer that fails to read.
+    const rootAnswers = new Map();
+    roots.forEach((entry, position) => {
+        if (!rootAnswers.has(entry.service.root)) rootAnswers.set(entry.service.root, Promise.resolve(answers[position]));
+    });
     const metadataByIndex = new Map(roots.map((entry, position) => [entry.index, answers[position]]));
     for (const entry of pending) {
         const known = entry.known;
@@ -767,6 +804,7 @@ async function expandServiceRecords(records, source, options = {}) {
         const isStored = Boolean(identity) && Boolean(stored.get(identity.itemId)) &&
             stored.get(identity.itemId).has(identity.layerId == null ? 'item' : String(identity.layerId));
         Object.defineProperty(record, KNOWN, { value: isStored, enumerable: false, configurable: true });
+        Object.defineProperty(record, ROOTS, { value: rootAnswers, enumerable: false, configurable: true });
         output.push(record);
     }
     Object.defineProperty(output, 'expansion', { value: stats, enumerable: false });

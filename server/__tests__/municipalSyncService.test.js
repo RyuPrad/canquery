@@ -174,5 +174,42 @@ describe('generic municipal source orchestration', () => {
             [item + ':0', item + ':1'], [item + ':0', item + ':1'], source.id
         ]);
     });
+
+    test('lets the sweep remove a stored layer that a republished service no longer lists (Summerland, Nov 2026)', async () => {
+        const { getSource } = require('../config/catalogSources');
+        const renumbered = 'a'.repeat(32);
+        const current = 'b'.repeat(32);
+        const root = 'https://gis.example.ca/server/rest/services/ExternalLive/Planning/MapServer';
+        const source = { ...getSource('oshawa-hub'), catalogUrl: 'https://feed.example/oshawa.json' };
+        const record = (item, identifier, layer) => ({
+            identifier, title: 'Layer ' + layer, publisher: { name: 'City of Oshawa' }, license: 'Oshawa Open Government Licence',
+            landingPage: 'https://city-oshawa.opendata.arcgis.com/maps/' + item + '_' + layer,
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: root + '/' + layer }]
+        });
+        const fetchJson = jest.fn(async url => {
+            if (url === source.catalogUrl) {
+                return { dataset: [
+                    record(renumbered, 'https://www.arcgis.com/home/item.html?id=' + renumbered, 1273),
+                    record(current, 'https://www.arcgis.com/home/item.html?id=' + current + '&sublayer=1272', 1272)
+                ] };
+            }
+            if (url.includes('/sharing/rest/content/items/')) return { owner: 'OshawaGIS', type: 'Map Service' };
+            if (url === root + '/1273?f=json') return { error: { code: 500, message: 'json', details: [] } };
+            if (url === root + '/1272?f=json') return { type: 'Feature Layer', geometryType: 'esriGeometryPolygon', fields: [] };
+            if (url === root + '?f=json') return { layers: [{ id: 1270, name: 'ALR' }, { id: 1272, name: 'Urban Growth' }], tables: [] };
+            throw new Error('unexpected request ' + url);
+        });
+        const pool = { query: jest.fn(async sql => sql.includes('WITH existing AS')
+            ? { rows: [{ stored: 2, would_add: 0, would_delete: 1 }] }
+            : { rows: [{ external_id: renumbered + ':item' }, { external_id: current + ':1272' }] }) };
+        const summary = await syncMunicipalSource(source, {
+            pool, dryRun: true, compareCatalogue: true, fetchJson, log: { warn: jest.fn(), error: jest.fn() }
+        });
+        expect(summary).toEqual(expect.objectContaining({ included: 1, failed: 0 }));
+        expect(summary.exclusion_reasons).toEqual({ 'layer-gone': 1 });
+        expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('WITH existing AS'), [
+            [current + ':1272'], [current + ':1272'], source.id
+        ]);
+    });
 });
 

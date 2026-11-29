@@ -823,6 +823,128 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         expect(storedResults.map(result => result.status)).toEqual(['failed', 'failed']);
     });
 
+    // Summerland, November 2026: services republished with new layer ids while the feed still names the old ones;
+    // ArcGIS Server answers a layer id it no longer has with error 500 "json".
+    function atLayer(layer, identifier = 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID) {
+        return serviceRecord({
+            identifier,
+            landingPage: 'https://city-oshawa.opendata.arcgis.com/maps/' + ITEM_ID + '_' + layer,
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: ROOT + '/' + layer }]
+        });
+    }
+
+    test('a stored layer that its readable service no longer lists is gone, in either record form', async () => {
+        for (const [feedRecord, stored] of [
+            [atLayer(1273), ITEM_ID + ':item'],
+            [atLayer(1273, 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=1273'), ITEM_ID + ':1273']
+        ]) {
+            const fetchJson = answers({
+                [ROOT + '/1273?f=json']: { error: { code: 500, message: 'json', details: [] } },
+                [ROOT + '?f=json']: { layers: [{ id: 1270, name: 'ALR' }, { id: 1272, name: 'Urban Growth' }], tables: [] }
+            });
+            const records = await adapter.expandServiceRecords([feedRecord], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [stored]
+            });
+            expect(keys(records)).toEqual([stored]);
+            const result = await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson });
+            expect(result).toEqual({ status: 'excluded', reason: 'layer-gone', externalId: stored });
+        }
+    });
+
+    test('a record whose own layer id and link disagree is gone only when the root lists neither', async () => {
+        const feedRecord = atLayer(7, 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=5');
+        for (const [listing, status] of [[[{ id: 7 }], 'failed'], [[{ id: 5 }], 'failed'], [[{ id: 9 }], 'excluded']]) {
+            const fetchJson = answers({
+                [ROOT + '/7?f=json']: { error: { code: 500, message: 'json' } },
+                [ROOT + '?f=json']: { layers: listing, tables: [] }
+            });
+            const records = await adapter.expandServiceRecords([feedRecord], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [ITEM_ID + ':5']
+            });
+            expect(keys(records)).toEqual([ITEM_ID + ':5']);
+            expect((await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson })).status).toBe(status);
+        }
+    });
+
+    test('a stored layer whose read errors stays a failure while its service lists it or says nothing', async () => {
+        const roots = [
+            { layers: [{ id: 1272, name: 'Urban Growth' }], tables: [] },
+            { layers: [], tables: [{ id: 1272, name: 'Urban Growth' }] },
+            // A listing without one layer id proves nothing: a service caught mid-republish, or tile-only.
+            { layers: [], tables: [] },
+            { layers: null, tables: null, capabilities: 'Map,TilesOnly' },
+            { layers: [{ name: 'No id' }], tables: [] },
+            { error: { code: 500, message: 'Error handling service request' } },
+            { error: { code: 404, message: 'Service not found' } },
+            { currentVersion: 11 },
+            httpError(503)
+        ];
+        for (const root of roots) {
+            const fetchJson = answers({
+                [ROOT + '/1272?f=json']: { error: { code: 500, message: 'Error handling service request' } },
+                [ROOT + '?f=json']: root
+            });
+            const records = await adapter.expandServiceRecords([atLayer(1272)], getSource('oshawa-hub'), {
+                fetchJson, knownKeys: [ITEM_ID + ':item']
+            });
+            const result = await adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson });
+            expect(result.status).toBe('failed');
+            expect(result.error.message).toBe('ArcGIS layer error 500: Error handling service request');
+        }
+        // A read that throws (a timeout, an HTTP failure) is this run's failure: no root is read for it.
+        const throwing = answers({ [ROOT + '/1272?f=json']: httpError(503) });
+        const records = await adapter.expandServiceRecords([atLayer(1272)], getSource('oshawa-hub'), {
+            fetchJson: throwing, knownKeys: [ITEM_ID + ':item']
+        });
+        await expect(adapter.enrichRecord(records[0], getSource('oshawa-hub'), { fetchJson: throwing })).rejects.toThrow('503');
+        expect(throwing.mock.calls.some(([url]) => url === ROOT + '?f=json')).toBe(false);
+    });
+
+    test('reads a service root once a run for all of its failing stored layers, and never for new ones', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 1203, name: 'Building Footprints' }], tables: [] },
+            [ROOT + '/1200?f=json']: { error: { code: 500, message: 'json' } },
+            [ROOT + '/1201?f=json']: { error: { code: 500, message: 'json' } },
+            [ROOT + '/1202?f=json']: { error: { code: 500, message: 'json' } }
+        });
+        const feed = [1200, 1201, 1202].map(layer =>
+            atLayer(layer, 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=' + layer));
+        const records = await adapter.expandServiceRecords(feed, getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':1200', ITEM_ID + ':1201']
+        });
+        const results = await Promise.all(records.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
+        expect(results.map(result => result.reason)).toEqual(['layer-gone', 'layer-gone', 'layer-unreadable']);
+        expect(fetchJson.mock.calls.filter(([url]) => url === ROOT + '?f=json')).toHaveLength(1);
+
+        // A root read that throws is shared too: both stored layers stay failures after one attempt.
+        const failing = answers({
+            [ROOT + '?f=json']: httpError(503),
+            [ROOT + '/1200?f=json']: { error: { code: 500, message: 'json' } },
+            [ROOT + '/1201?f=json']: { error: { code: 500, message: 'json' } }
+        });
+        const kept = await adapter.expandServiceRecords(feed.slice(0, 2), getSource('oshawa-hub'), {
+            fetchJson: failing, knownKeys: [ITEM_ID + ':1200', ITEM_ID + ':1201']
+        });
+        const keptResults = await Promise.all(kept.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson: failing })));
+        expect(keptResults.map(result => result.status)).toEqual(['failed', 'failed']);
+        expect(failing.mock.calls.filter(([url]) => url === ROOT + '?f=json')).toHaveLength(1);
+    });
+
+    test('reuses the root answer discover() read for a service listed at its root', async () => {
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }] },
+            [ROOT + '/0?f=json']: { error: { code: 500, message: 'json' } },
+            [ROOT + '/1?f=json']: LAYER_JSON
+        });
+        const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
+            fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
+        });
+        const results = await Promise.all(records.map(entry => adapter.enrichRecord(entry, getSource('oshawa-hub'), { fetchJson })));
+        // Layer 0 is still listed, so its error is this run's failure; the root was read once, by discover().
+        expect(results.map(result => result.status)).toEqual(['failed', 'included']);
+        expect(fetchJson.mock.calls.filter(([url]) => url === ROOT + '?f=json')).toHaveLength(1);
+    });
+
     test('a service that answers it is gone or private is excluded, so a verified sweep can remove it', async () => {
         for (const answer of [{ error: { code: 403, message: 'You do not have permissions' } },
             { error: { code: 499, message: 'Token Required' } }]) {
