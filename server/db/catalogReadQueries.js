@@ -22,11 +22,12 @@ const PROVENANCE_SELECT = `COALESCE((
         'landing_url', ds.landing_url,
         'upstream_host', cs.upstream_host,
         'authoritative', ds.is_authoritative,
-        'license_title_en', coalesce(ds.license_title_en, cs.default_license_title_en),
-        'license_title_fr', coalesce(ds.license_title_fr, cs.default_license_title_fr),
+        -- A record's own licence comes whole; the source default applies, whole, only to a record with none.
+        'license_title_en', CASE WHEN ds.license_url IS NULL THEN cs.default_license_title_en ELSE ds.license_title_en END,
+        'license_title_fr', CASE WHEN ds.license_url IS NULL THEN cs.default_license_title_fr ELSE ds.license_title_fr END,
         'license_url', coalesce(ds.license_url, cs.default_license_url),
-        'attribution_en', coalesce(ds.attribution_en, cs.default_attribution_en),
-        'attribution_fr', coalesce(ds.attribution_fr, cs.default_attribution_fr)
+        'attribution_en', CASE WHEN ds.license_url IS NULL THEN cs.default_attribution_en ELSE ds.attribution_en END,
+        'attribution_fr', CASE WHEN ds.license_url IS NULL THEN cs.default_attribution_fr ELSE ds.attribution_fr END
     ) ORDER BY ds.is_authoritative DESC, cs.id)
     FROM dataset_sources ds
     JOIN catalog_sources cs ON cs.id = ds.source_id
