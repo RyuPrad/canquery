@@ -69,7 +69,7 @@ describe('federal catalogue chunk writes', () => {
             licensed('federal', { license_id: 'ca-ogl-lgo', license_title: 'Open Government Licence - Canada',
                 license_url: 'https://open.canada.ca/en/open-government-licence-canada' }),
             licensed('quebec', { license_id: 'qc-cc-by', license_url: 'https://www.donneesquebec.ca/fr/licence/' }),
-            licensed('new', { license_id: 'xx-new', license_title: 'A New Licence', license_url: 'https://example.ca/licence' }),
+            licensed('new', { license_id: 'xx-write-test', license_title: 'A New Licence', license_url: 'https://example.ca/licence' }),
             licensed('none', {})
         ]), new Set());
         const rows = writes.upsertDatasetSources.mock.calls[0][1];
@@ -91,8 +91,7 @@ describe('federal catalogue chunk writes', () => {
             licenseUrl: 'https://example.ca/licence', attributionEn: 'Licensed under the A New Licence.' });
         expect(rows[4]).toMatchObject({ licenseTitleEn: null, licenseUrl: null, attributionEn: null,
             raw: { license_id: null, license_title: null, license_url: null } });
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('xx-new'));
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('xx-write-test'));
         warn.mockRestore();
     });
 });
-

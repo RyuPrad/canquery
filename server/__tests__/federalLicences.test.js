@@ -17,9 +17,22 @@ describe('open.canada.ca licences', () => {
                 attributionEn: expect.stringMatching(/\.$/),
                 attributionFr: expect.stringMatching(/\.$/)
             });
-            expect(licence.attributionEn).toContain(licence.titleEn);
+            // Two licences set a sentence that spells their name differently from the registry title.
+            if (!['sk-suudl', 'ca-odla-aldg'].includes(id)) expect(licence.attributionEn).toContain(licence.titleEn);
             expect(licence.attributionFr).toContain(licence.titleFr);
         }
+    });
+
+    test('uses the attribution sentence a licence sets', () => {
+        expect(FEDERAL_LICENCES['sk-suudl'].attributionEn).toBe(
+            'Contains information licensed under the Government of Saskatchewan Standard Unrestricted Use Data Licence (Version 2.0).');
+        expect(FEDERAL_LICENCES['mb-omb'].attributionEn).toBe(
+            'Contains information from the Government of Manitoba, licensed under the OpenMB Information and Data Use License (Manitoba.ca/OpenMB).');
+        expect(FEDERAL_LICENCES['mb-omb'].attributionFr).toBe('Contient de l’information du gouvernement du Manitoba, visée par la ' +
+            'Licence d’utilisation de l’information et des données du site Ouverture MB (Manitoba.ca/OpenMB/index.fr.html).');
+        expect(FEDERAL_LICENCES['ca-odla-aldg'].attributionEn).toBe(
+            'Contains information licensed under the Open Data Licence Agreement — Office of the Commissioner of Lobbying.');
+        expect(FEDERAL_LICENCES['ca-rflo-drlf'].titleEn).toBe('Reproduction of Federal Law Order');
     });
 
     test('states the Open Government Licence sentence for the open government licences', () => {
@@ -38,6 +51,13 @@ describe('open.canada.ca licences', () => {
             .toEqual({ titleEn: 'Some Licence', titleFr: null, url: 'https://x.ca/l',
                 attributionEn: 'Licensed under the Some Licence.', attributionFr: null });
         expect(federalLicence({ license_id: 'other', license_title: 'No link', license_url: 'ftp://x' }).licence).toBeNull();
+        // A stated link is kept only as a plain http(s) address, encoded, without credentials.
+        expect(federalLicence({ license_id: 'other', license_title: 'Spaced', license_url: 'https://x.ca/my licence' }).licence.url)
+            .toBe('https://x.ca/my%20licence');
+        expect(federalLicence({ license_id: 'other', license_title: 'Accented', license_url: 'https://x.ca/licence-é' }).licence.url)
+            .toBe('https://x.ca/licence-%C3%A9');
+        expect(federalLicence({ license_id: 'other', license_title: 'Secret', license_url: 'https://user:pass@x.ca/l' }).licence).toBeNull();
+        expect(federalLicence({ license_id: 'other', license_title: 'Broken', license_url: 'https://' }).licence).toBeNull();
         expect(federalLicence({ license_id: 'toString' }).known).toBe(false);
         expect(federalLicence(null).licence).toBeNull();
     });

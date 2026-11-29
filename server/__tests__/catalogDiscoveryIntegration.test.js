@@ -563,6 +563,8 @@ integrationDescribe('federal provincial places PostgreSQL integration', () => {
             };
             await write('lic_ab', { license_id: 'ab-ogla', license_title: 'Open Government Licence - Alberta', license_url: 'https://open.alberta.ca/licence' });
             await write('lic_none', {});
+            await write('lic_other', { license_id: 'xx-other', license_title: 'A Licence Outside The Registry',
+                license_url: 'https://example.ca/other-licence' });
             const provenance = async key => {
                 const row = (await queries.searchDatasets({ q: token, limit: 50, offset: 0 }, db)).find(entry => entry.id === id(key));
                 return row.provenance_sources.find(source => source.id === 'open-canada');
@@ -576,12 +578,22 @@ integrationDescribe('federal provincial places PostgreSQL integration', () => {
             }));
             // A record without a licence of its own takes the portal's default, whole.
             const fallback = await provenance('lic_none');
-            const defaults = (await db.query(`SELECT default_license_title_en, default_license_url, default_attribution_en
-                FROM catalog_sources WHERE id = 'open-canada'`)).rows[0];
+            const defaults = (await db.query(`SELECT default_license_title_en, default_license_title_fr, default_license_url,
+                default_attribution_en, default_attribution_fr FROM catalog_sources WHERE id = 'open-canada'`)).rows[0];
             expect(fallback).toEqual(expect.objectContaining({
                 license_title_en: defaults.default_license_title_en,
+                license_title_fr: defaults.default_license_title_fr,
                 license_url: defaults.default_license_url,
-                attribution_en: defaults.default_attribution_en
+                attribution_en: defaults.default_attribution_en,
+                attribution_fr: defaults.default_attribution_fr
+            }));
+            // A licence the record states is shown as stated: no French borrowed from the portal's default.
+            expect(await provenance('lic_other')).toEqual(expect.objectContaining({
+                license_title_en: 'A Licence Outside The Registry',
+                license_title_fr: null,
+                license_url: 'https://example.ca/other-licence',
+                attribution_en: 'Licensed under the A Licence Outside The Registry.',
+                attribution_fr: null
             }));
             const stored = await db.query(`SELECT raw FROM dataset_sources WHERE source_id = 'open-canada' AND dataset_id = $1`, [id('lic_ab')]);
             expect(stored.rows[0].raw).toEqual({ license_id: 'ab-ogla', license_title: 'Open Government Licence - Alberta',
