@@ -92,7 +92,7 @@ async function syncMunicipalSource(source, {
         const storedKeys = adapter.usesKnownKeys
             ? (knownKeys || await listStoredExternalIds(pool, source.id))
             : undefined;
-        const discovered = await adapter.discover(source, { fetchJson, knownKeys: storedKeys });
+        const discovered = await adapter.discover(source, { fetchJson, knownKeys: storedKeys, limit });
         const records = limit == null ? discovered : discovered.slice(0, limit);
         const results = await mapConcurrent(records, concurrency, record => adapter.enrichRecord(record, source, { fetchJson }));
         const included = results.filter(result => result && result.status === 'included').map(result => result.value);

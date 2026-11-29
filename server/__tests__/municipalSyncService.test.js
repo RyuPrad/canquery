@@ -140,5 +140,39 @@ describe('generic municipal source orchestration', () => {
             ['ok'], ['ok', 'layer:0', 'layer:1'], 'test'
         ]);
     });
+
+    test('runs the real ArcGIS adapter through a dry run, keeping stored layers of a service listed at its root', async () => {
+        const { getSource } = require('../config/catalogSources');
+        const item = 'c'.repeat(32);
+        const root = 'https://services.example.ca/arcgis/rest/services/Roads/FeatureServer';
+        const source = { ...getSource('oshawa-hub'), catalogUrl: 'https://feed.example/oshawa.json' };
+        const fetchJson = jest.fn(async url => {
+            if (url === source.catalogUrl) {
+                return { dataset: [{
+                    identifier: 'https://www.arcgis.com/home/item.html?id=' + item,
+                    landingPage: 'https://city-oshawa.opendata.arcgis.com/maps/' + item + '_0',
+                    title: 'Roads', publisher: { name: 'City of Oshawa' }, license: 'Oshawa Open Government Licence',
+                    distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: root }]
+                }] };
+            }
+            if (url.includes('/sharing/rest/content/items/')) return { owner: 'OshawaGIS', type: 'Feature Service' };
+            if (url === root + '?f=json') return { layers: [{ id: 0, name: 'Roads' }, { id: 1, name: 'Bridges' }] };
+            if (url === root + '/0?f=json' || url === root + '/1?f=json') {
+                return { type: 'Feature Layer', geometryType: 'esriGeometryPolyline', fields: [] };
+            }
+            throw new Error('unexpected request ' + url);
+        });
+        const pool = { query: jest.fn(async sql => sql.includes('WITH existing AS')
+            ? { rows: [{ stored: 2, would_add: 0, would_delete: 0 }] }
+            : { rows: [{ external_id: item + ':0' }, { external_id: item + ':1' }] }) };
+        const summary = await syncMunicipalSource(source, {
+            pool, dryRun: true, compareCatalogue: true, fetchJson, log: { warn: jest.fn(), error: jest.fn() }
+        });
+        expect(summary).toEqual(expect.objectContaining({ included: 2, failed: 0 }));
+        expect(summary.expansion).toEqual(expect.objectContaining({ service_records: 1, expanded_layers: 2 }));
+        expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('WITH existing AS'), [
+            [item + ':0', item + ':1'], [item + ':0', item + ':1'], source.id
+        ]);
+    });
 });
 

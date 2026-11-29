@@ -148,6 +148,17 @@ function serviceError(metadata) {
     return { code: Number.isFinite(code) ? code : null, message: collapse(error.message) || 'service error' };
 }
 
+// Whether the item behind a refused service answers, itself, that it is gone or private.
+async function itemGone(fetchJson, itemId, http) {
+    try {
+        const item = await fetchJson('https://www.arcgis.com/sharing/rest/content/items/' + itemId + '?f=json', http);
+        const error = serviceError(item);
+        return Boolean(error && DEFINITIVE_ERRORS.has(error.code));
+    } catch (error) {
+        return definitiveFailure(error);
+    }
+}
+
 function definitiveFailure(error) {
     if (!error) return false;
     return error.code === 'UPSTREAM_JSON_STATUS' && DEFINITIVE_ERRORS.has(Number(error.status));
@@ -311,26 +322,38 @@ const LINK_FORMATS = {
     pdf: 'PDF', zip: 'ZIP', csv: 'CSV', xlsx: 'XLSX', xls: 'XLS', doc: 'DOC', docx: 'DOCX', ppt: 'PPT',
     pptx: 'PPTX', txt: 'TXT', json: 'JSON', geojson: 'GeoJSON', kml: 'KML', kmz: 'KMZ', xml: 'XML',
     gpkg: 'GPKG', gdb: 'GDB', shp: 'SHP', jpg: 'JPEG', jpeg: 'JPEG', png: 'PNG', tif: 'TIFF', tiff: 'TIFF',
-    las: 'LAS', laz: 'LAZ', htm: 'HTML', html: 'HTML', aspx: 'HTML', asp: 'HTML', php: 'HTML'
+    las: 'LAS', laz: 'LAZ', htm: 'HTML', html: 'HTML', aspx: 'HTML', asp: 'HTML', php: 'HTML', jsp: 'HTML'
 };
 
-// The link a feed files under "ArcGIS GeoServices REST API" when it is not a feature or map service:
-// a document, an archive, another kind of ArcGIS service or a web page. Kept as the record's download.
-function documentLink(record) {
-    const geo = geoDistribution(record);
-    const raw = collapse(geo && geo.accessURL);
-    if (!raw || serviceInfo(raw)) return null;
+function httpUrl(value) {
     let url;
     try {
-        url = new URL(raw);
+        url = new URL(value);
     } catch {
         return null;
     }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    const extension = (url.pathname.match(/\.([a-z0-9]{2,8})$/i) || [])[1];
-    const known = extension && LINK_FORMATS[extension.toLowerCase()];
-    const format = known || (/\/rest\/services\//i.test(url.pathname) ? 'API' : 'HTML');
-    return { url: url.toString(), format };
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+}
+
+function linkFormat(url) {
+    const extension = (url.pathname.match(/\.([a-z0-9]{2,5})$/i) || [])[1];
+    if (extension) return LINK_FORMATS[extension.toLowerCase()] || extension.toUpperCase();
+    if (/(?:^|[?&])service=wms(?:&|$)/i.test(url.search) || /\/wms\/?$/i.test(url.pathname)) return 'WMS';
+    if (/\/rest\/services\//i.test(url.pathname)) return 'API';
+    return 'HTML';
+}
+
+// The link a feed files under "ArcGIS GeoServices REST API" when it is not a feature or map service:
+// a document, an archive, another kind of ArcGIS service or a web page. Kept as the record's download,
+// exactly as the feed gives it; a link that is not an http(s) address gives way to the record's page.
+function documentLink(record) {
+    const geo = geoDistribution(record);
+    const raw = String((geo && geo.accessURL) || '').trim();
+    if (!raw || serviceInfo(raw)) return null;
+    const url = httpUrl(raw);
+    if (url) return { url: url.href, format: linkFormat(url) };
+    const landing = httpUrl(String(record.landingPage || '').trim());
+    return landing ? { url: landing.href, format: 'HTML' } : null;
 }
 
 function directUrl(identity, format, item, record) {
@@ -392,22 +415,31 @@ async function enrichRecord(record, source, options = {}) {
         return { status: 'excluded', reason: licenseResult.status, externalId: canonicalKey(identity) };
     }
     const licence = licenseResult.license;
-    const layer = serviceLayer(record, identity);
-    if (layer && unavailableService(source, record, layer.url)) {
+    // A stored item-level identity of a service with several layers (or none) stays the service itself: a link.
+    const rootLink = resolved && resolved.serviceRoot ? { url: resolved.serviceRoot, format: 'API' } : null;
+    const layer = rootLink ? null : serviceLayer(record, identity);
+    if ((layer || rootLink) && unavailableService(source, record, layer ? layer.url : rootLink.url)) {
         return { status: 'excluded', reason: 'unavailable-service', externalId: canonicalKey(identity) };
     }
-    // A service root that no layer was resolved for holds no table of its own.
-    if (layer && layer.id == null) return { status: 'excluded', reason: 'service-root', externalId: canonicalKey(identity) };
+    // Only discover() can say what a service root holds; a root it did not resolve is not judged here.
+    if (layer && layer.id == null) {
+        return { status: 'failed', error: new Error('ArcGIS service root without a resolved layer: ' + layer.url) };
+    }
     let metadata = null;
     if (layer) {
         metadata = await fetchJson(withJson(layer.url), options.http);
+        const apiError = serviceError(metadata);
+        if (apiError && DEFINITIVE_ERRORS.has(apiError.code)) {
+            return { status: 'excluded', reason: 'service-unavailable', externalId: canonicalKey(identity) };
+        }
+        if (apiError) return { status: 'failed', error: new Error('ArcGIS layer error ' + (apiError.code || '') + ': ' + apiError.message) };
         if (!serviceIsLeaf(metadata)) return { status: 'excluded', reason: 'non-leaf-layer', externalId: canonicalKey(identity) };
     }
 
-    let format = layer ? 'CSV' : formatForDirectItem(record, item);
+    let format = layer ? 'CSV' : rootLink ? rootLink.format : formatForDirectItem(record, item);
     // A document, archive or other link the feed files as a GeoServices URL is kept as a download-only
     // record with that link, as the portal lists it.
-    const docLink = !layer && !format ? documentLink(record) : null;
+    const docLink = rootLink || (!layer && !format ? documentLink(record) : null);
     if (docLink) format = docLink.format;
     if (!format) return { status: 'excluded', reason: 'not-loadable', externalId: canonicalKey(identity) };
     if (format === 'XLSX' && Number(item.size) > 20 * 1024 * 1024) {
@@ -546,33 +578,45 @@ function layerRecord(record, itemId, leaf, root, titled, shared) {
     }, { shared });
 }
 
-// One record listed at service level becomes the records CanQuery stores for it, as decided here:
-// - an item-level identity CanQuery already stores keeps that identity when the service has one leaf;
-// - an item whose layers are stored gets those layers back, as long as the service still lists them;
+// One record listed at service level becomes the records CanQuery stores for it:
+// - an item-level identity CanQuery already stores is kept: it reads the service's single leaf, or, when the
+//   service has several leaves or none, it stays a link to the service (the parent record older feeds listed);
+// - an item's stored layers come back, as long as the service still lists them (other leaves are counted);
 // - an item CanQuery has never stored gets every leaf, as the feeds listed them before.
+// Returns null when the item has nothing to publish (no table or feature layer and nothing stored).
 function expandService(record, identity, service, metadata, stored, stats) {
     const shared = { item: null };
-    const leaves = service.layerId != null ? [{ id: service.layerId, name: '' }] : leavesOf(metadata);
-    if (leaves.length === 0) return null;
     const known = stored || new Set();
-    if (known.has('item') && leaves.length === 1) {
-        stats.kept_item_level += 1;
-        return [copyRecord(record, {}, {
-            layerId: leaves[0].id, layerUrl: layerUrl(service.root, leaves[0].id), shared
-        })];
+    const leaves = service.layerId != null ? [{ id: service.layerId, name: '' }] : leavesOf(metadata);
+    const output = [];
+    const used = new Set();
+    if (known.has('item')) {
+        if (leaves.length === 1) {
+            stats.kept_item_level += 1;
+            used.add(leaves[0].id);
+            output.push(copyRecord(record, {
+                landingPage: landingForLayer(record.landingPage, identity.itemId, leaves[0].id)
+            }, { layerId: leaves[0].id, layerUrl: layerUrl(service.root, leaves[0].id), shared }));
+        } else {
+            stats.kept_service_links += 1;
+            output.push(copyRecord(record, {}, { serviceRoot: service.root, shared }));
+        }
     }
-    const storedLeaves = leaves.filter(leaf => known.has(String(leaf.id)));
-    const chosen = storedLeaves.length > 0 ? storedLeaves : leaves;
-    stats.extra_layers += storedLeaves.length > 0 ? leaves.length - storedLeaves.length : 0;
+    const storedLayers = new Set(Array.from(known).filter(layer => layer !== 'item'));
+    const chosen = known.size === 0 ? leaves : leaves.filter(leaf => storedLayers.has(String(leaf.id)));
+    for (const leaf of chosen) {
+        used.add(leaf.id);
+        output.push(layerRecord(record, identity.itemId, leaf, service.root, leaves.length > 1, shared));
+    }
     stats.expanded_layers += chosen.length;
-    return chosen.map(leaf => layerRecord(record, identity.itemId, leaf, service.root, leaves.length > 1, shared));
+    stats.extra_layers += leaves.filter(leaf => !used.has(leaf.id)).length;
+    return output.length ? output : null;
 }
 
 // Placeholders for a service CanQuery could not read this run: one per stored identity of the item, so the
 // failure counts against the run's failure limit and every stored layer survives the sweep.
 function failedRecords(record, stored, error) {
-    const layers = stored && stored.size ? Array.from(stored) : ['item'];
-    return layers.map(layer => copyRecord(record, {
+    return Array.from(stored).map(layer => copyRecord(record, {
         identifier: layer === 'item' ? record.identifier : identifierWithLayer(record.identifier, layer)
     }, { failed: true, error }));
 }
@@ -581,8 +625,8 @@ async function expandServiceRecords(records, source, options = {}) {
     const fetchJson = options.fetchJson || fetchPublicJson;
     const stored = storedLayers(options.knownKeys);
     const stats = {
-        service_records: 0, kept_item_level: 0, expanded_layers: 0, extra_layers: 0,
-        unreadable_services: 0, gone_services: 0, duplicates: 0
+        service_records: 0, kept_item_level: 0, kept_service_links: 0, expanded_layers: 0, extra_layers: 0,
+        unreadable_services: 0, unreadable_new: 0, gone_services: 0, no_table_services: 0, duplicates: 0
     };
     const explicitKeys = new Set();
     const pending = [];
@@ -607,21 +651,28 @@ async function expandServiceRecords(records, source, options = {}) {
         const answer = entry.service.layerId == null ? metadataByIndex.get(entry.index) : { ok: true, value: null };
         const apiError = answer.ok ? serviceError(answer.value) : null;
         if (!answer.ok || apiError) {
-            const definitive = answer.ok ? DEFINITIVE_ERRORS.has(apiError.code) : definitiveFailure(answer.error);
+            // An ArcGIS error in the answer is the service's own word; a bare HTTP refusal (which a firewall or a
+            // proxy can also give) counts only when the item itself is gone or private too.
+            const definitive = answer.ok ? DEFINITIVE_ERRORS.has(apiError.code)
+                : definitiveFailure(answer.error) && await itemGone(fetchJson, entry.identity.itemId, options.http);
             if (definitive) {
                 stats.gone_services += 1;
                 slots[entry.index] = [copyRecord(entry.record, {}, { excluded: 'service-unavailable' })];
-            } else {
+            } else if (known && known.size) {
                 stats.unreadable_services += 1;
                 const error = answer.ok ? new Error('ArcGIS service error ' + (apiError.code || '') + ': ' + apiError.message) : answer.error;
                 slots[entry.index] = failedRecords(entry.record, known, error);
+            } else {
+                // Nothing is stored for it, so there is nothing to keep: it waits for a run that can read it.
+                stats.unreadable_new += 1;
+                slots[entry.index] = [copyRecord(entry.record, {}, { excluded: 'service-unreadable' })];
             }
             continue;
         }
         const expanded = expandService(entry.record, entry.identity, entry.service, answer.value, known, stats);
         if (!expanded) {
-            stats.unreadable_services += 1;
-            slots[entry.index] = failedRecords(entry.record, known, new Error('ArcGIS service lists no table or feature layer'));
+            stats.no_table_services += 1;
+            slots[entry.index] = [copyRecord(entry.record, {}, { excluded: 'no-table-layer' })];
             continue;
         }
         slots[entry.index] = expanded;
@@ -648,7 +699,8 @@ async function discover(source, options = {}) {
     if (!feed || !Array.isArray(feed.dataset) || feed.dataset.length === 0) {
         throw new Error('ArcGIS Hub returned an empty or invalid DCAT feed');
     }
-    return expandServiceRecords(feed.dataset, source, options);
+    const records = options.limit == null ? feed.dataset : feed.dataset.slice(0, options.limit);
+    return expandServiceRecords(records, source, options);
 }
 
 module.exports = {
