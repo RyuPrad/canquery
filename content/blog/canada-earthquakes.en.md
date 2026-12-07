@@ -33,9 +33,9 @@ The dataset is titled **Earthquakes in Canada 2010-2019**, but its CSV files hol
 
 Magnitudes of different types are not strictly comparable, so read **magnitude type** before ranking events, and keep the type when you quote a value. Earthquakes Canada puts the uncertainty of a magnitude estimate at about plus or minus 0.3 units. Most rows are small events: more than four in five are below magnitude 3.
 
-## The archive by magnitude, and the events since
+## The archive by magnitude, and events since 2019
 
-The archive's 101,365 events run from January 1, 1985 to December 31, 2019, and NRCan last changed the file on July 26, 2024. Most are small: 84,028 have a magnitude under 3, and 48 a magnitude of 6 or more. The counts below put magnitudes of different types (**magnitude type**) together.
+The archive's 101,365 events run from January 1, 1985 to December 31, 2019, and the copy on NRCan's server was last modified on July 26, 2024. Most are small: 84,028 have a magnitude under 3, and 48 a magnitude of 6 or more. The counts below put magnitudes of different types (**magnitude type**) together.
 
 ![Bar chart of the 101,365 earthquakes in NRCan's archive from 1985 to 2019 by magnitude: 48,100 under 2, 35,928 from 2 to 2.9, 14,732 from 3 to 3.9, 2,231 from 4 to 4.9, 326 from 5 to 5.9 and 48 of 6 and over.](/guide-charts/canada-earthquakes.en.svg)
 
@@ -48,7 +48,7 @@ The archive's 101,365 events run from January 1, 1985 to December 31, 2019, and 
 | 5 to 5.9 | 326 |
 | 6 and over | 48 |
 
-For the years after the archive, Earthquakes Canada's own catalogue is the source. On December 7, 2026 its event service listed 6,533 events for 2025; 1,423 of them carry a label such as blast, mining event or suspected industry-related event instead of a distance from a place. The largest of the year was a magnitude 7.0 (Mw) earthquake on December 6, 2025, 120 km WSW of Haines Junction, Yukon.
+For the years after the archive, Earthquakes Canada's own catalogue is the source. On December 7, 2026 its event service listed 6,533 events for 2025; 1,423 of them carry a label before the place, such as Blast, Mining event or Suspected industry-related event. The largest of the year was a magnitude 7.0 (Mw) earthquake on December 6, 2025, 120 km WSW of Haines Junction, Yukon.
 
 ## Know the limits
 

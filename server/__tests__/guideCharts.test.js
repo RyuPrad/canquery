@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const path = require('node:path');
 const { renderChart, readSpecs, outputPath, LANGS } = require('../scripts/guide-charts');
 const { readArticles } = require('../services/blogContent');
 
@@ -26,6 +27,34 @@ test('each guide shows its own chart in its own language, with alternative text'
         }
     }
     for (const id of specs) for (const lang of LANGS) expect(shown).toContain(id + '.' + lang);
+});
+
+// A figure as a guide's table prints it: 28,886 or 28 886, 68.0% or 68,0 %, 485,907 km².
+const figure = (cell, lang) => Number((lang === 'fr' ? cell.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.') : cell.replace(/[,\s]/g, ''))
+    .replace(/km²|%/g, ''));
+const tableAfter = (html, src) => {
+    const match = html.match(new RegExp('<img src="' + src + '"[^>]*></p>\\s*<table>([\\s\\S]*?)</table>'));
+    return match ? [...match[1].matchAll(/<tr>\s*<td>[\s\S]*?<\/td>\s*<td>([^<]*)<\/td>\s*<\/tr>/g)].map(row => row[1].trim()) : null;
+};
+
+test('the table under each chart gives the figures its data draws', () => {
+    for (const spec of readSpecs()) for (const article of published().filter(entry => entry.id === spec.id)) {
+        const cells = tableAfter(article.bodyHtml, '/guide-charts/' + spec.id + '.' + article.lang + '.svg');
+        expect([spec.id, article.lang, Array.isArray(cells) && cells.length >= spec.rows.length]).toEqual([spec.id, article.lang, true]);
+        const values = cells.map(cell => figure(cell, article.lang));
+        expect(values.every(Number.isFinite)).toBe(true);
+        const drawn = spec.rows.map(row => (spec.format === 'percent' ? Math.round(row.value * 1000) / 10 : row.value));
+        // A row the chart folds ("All others") sums the table's other rows; every other row is in the table.
+        const folded = spec.rows.map(row => /^(All other|The other)/.test(row.label.en));
+        drawn.forEach((value, index) => { if (!folded[index]) expect([spec.id, article.lang, values]).toEqual([spec.id, article.lang, expect.arrayContaining([value])]); });
+        if (spec.format !== 'percent') expect([spec.id, article.lang, values.reduce((a, b) => a + b, 0)]).toEqual([spec.id, article.lang, drawn.reduce((a, b) => a + b, 0)]);
+    }
+});
+
+test('no chart is left without its data, and an edition shows one chart at most', () => {
+    const drawn = new Set(readSpecs().flatMap(spec => LANGS.map(lang => spec.id + '.' + lang + '.svg')));
+    for (const name of fs.readdirSync(path.dirname(outputPath('x', 'en')))) expect(drawn).toContain(name);
+    for (const article of published()) expect(chartsIn(article.bodyHtml).length).toBeLessThanOrEqual(1);
 });
 
 const bars = (rows, extra = {}) => ({ id: 'test-chart', kind: 'bars', title: { en: 'Test chart', fr: 'Graphique d’essai' }, rows, ...extra });
@@ -72,4 +101,21 @@ test('a chart with too many rows, a negative or out-of-range value, no title or 
     expect(() => renderChart(bars([row('A', 1.5), row('B', 0.2)], { format: 'percent' }), 'en')).toThrow(/zero or more/);
     expect(() => renderChart(bars([row('A', 1), row('B', 2)], { title: { en: 'Only English' } }), 'fr')).toThrow(/title in fr/);
     expect(() => renderChart(bars([row('A', 1), row('B', 2)], { kind: 'pie' }), 'en')).toThrow(/unknown chart kind/);
+    expect(() => renderChart(bars([row('A', 1), row('B', 2)], { unit: { en: 'km²' } }), 'fr')).toThrow(/unit needs a form in fr/);
+    const columns = rows => ({ id: 'test-columns', kind: 'columns', title: { en: 'Columns', fr: 'Colonnes' }, rows });
+    expect(() => renderChart(columns([row('A', 0), row('B', 0)]), 'en')).toThrow(/value above zero/);
+    const days = Array.from({ length: 14 }, (_, index) => row('2026-12-' + String(index + 1).padStart(2, '0'), index + 1));
+    expect(() => renderChart(columns(days), 'en')).toThrow(/wider than its column/);
+});
+
+test('a share axis keeps the decimals its step needs, and the value axis ends close above the largest value', () => {
+    const shares = { id: 'test-shares', kind: 'columns', format: 'percent', title: { en: 'Shares', fr: 'Parts' },
+        rows: [0.02, 0.05, 0.08, 0.1].map((value, index) => row(String(index), value)) };
+    const svg = renderChart(shares, 'en');
+    expect(svg).toContain('>2.5%<');
+    expect(svg).not.toContain('>3%<');
+    const wards = { id: 'test-axis', kind: 'columns', title: { en: 'Residents', fr: 'Résidents' },
+        rows: [89254, 105331, 85066].map((value, index) => row(String(index + 1), value)) };
+    expect(renderChart(wards, 'en')).toContain('>120,000<');
+    expect(renderChart(wards, 'en')).not.toContain('>150,000<');
 });

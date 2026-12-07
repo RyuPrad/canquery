@@ -37,7 +37,7 @@ Il s’agit aussi de dossiers actifs, et non d’un historique complet de tous l
 
 ## Dossiers actifs par type de permis
 
-Au 7 décembre 2026, la table comptait 185 478 dossiers actifs pour 164 570 numéros de permis, répartis en 24 types de permis; la demande la plus récente datait du 4 décembre 2026. 110 699 dossiers avaient le statut **Inspection**, 35 190 **Permit Issued** et 19 651 **Revision Issued**.
+Au 7 décembre 2026, la table comptait 185 478 dossiers actifs pour 164 570 numéros de permis, répartis en 24 types de permis; la demande la plus récente datait du 4 décembre 2026. Le statut était **Inspection** pour 110 699 dossiers, **Permit Issued** pour 35 190 et **Revision Issued** pour 19 651.
 
 ![Graphique à barres des dossiers des permis de construction actifs de Toronto par type de permis au 7 décembre 2026 : petits projets résidentiels (41 213), plomberie (39 214) et mécanique (33 433) en tête; le tableau ci-dessous donne tous les chiffres.](/guide-charts/toronto-building-permits.fr.svg)
 
@@ -52,7 +52,7 @@ Au 7 décembre 2026, la table comptait 185 478 dossiers actifs pour 164 570 num�
 | Fire/Security Upgrade (mise à niveau incendie et sécurité) | 5 805 |
 | Les 17 autres types | 10 632 |
 
-Un permis peut avoir plusieurs dossiers, un par révision (**REVISION_NUM**) : 17 207 numéros de permis en avaient plus d’un. Ce sont donc des nombres de dossiers, et non de permis.
+Un permis peut avoir plusieurs dossiers, le plus souvent un par révision (**REVISION_NUM**) : 17 207 numéros de permis en avaient plus d’un. Ce sont donc des nombres de dossiers, et non de permis.
 
 ## Vérifier les dates et la source
 

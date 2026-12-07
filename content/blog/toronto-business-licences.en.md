@@ -8,7 +8,7 @@ The dataset covers business categories such as eating establishments, holistic c
 | What it lists | Business licences and permits by category; licences for individuals such as taxicab drivers are not included |
 | Size | 160,378 records on December 7, 2026, 37,521 of them without a **Cancel Date** |
 | Search by | **Operating Name**, **Client Name**, street, **Category**, **Licence No.**, **Ward** |
-| Still active? | A record with a **Cancel Date** is no longer an active licence |
+| Still active? | A record whose **Cancel Date** has passed is no longer an active licence |
 | On CanQuery | A live table refreshed from the City's DataStore, with CSV export of up to 10,000 rows |
 
 ## Open the business licences table
@@ -29,7 +29,7 @@ An empty search does not prove that a business is unlicensed. The business may o
 
 ## Licences without a cancel date
 
-On December 7, 2026 the table held 160,378 records. 37,521 had no **Cancel Date**, spread over 72 categories, and the City had last updated a record on December 5, 2026. Eating or drinking establishments and take-out or retail food establishments account for 14,403 of them.
+On December 7, 2026 the table held 160,378 records. Of these, 37,521 had no **Cancel Date**, spread over 72 categories, and 4 had one still to come; the latest **Last Record Update** was December 5, 2026. Eating or drinking establishments and take-out or retail food establishments account for 14,403 of them.
 
 ![Bar chart of the Toronto business licence records without a Cancel Date by category on December 7, 2026: eating or drinking establishments 7,930, take-out or retail food establishments 6,473 and taxicab owners 4,198 lead, and the 65 other categories hold 9,871; the table below gives every figure.](/guide-charts/toronto-business-licences.en.svg)
 
@@ -44,7 +44,7 @@ On December 7, 2026 the table held 160,378 records. 37,521 had no **Cancel Date*
 | COMMERCIAL PARKING LOT | 1,019 |
 | The other 65 categories | 9,871 |
 
-To list one category, filter **Category** with its exact value, such as `=BUILDING RENOVATOR`; records in the result that have a **Cancel Date** are no longer active.
+To list one category, filter **Category** with its exact value, such as `=BUILDING RENOVATOR`; records in the result whose **Cancel Date** has passed are no longer active.
 
 ## Follow the official source
 

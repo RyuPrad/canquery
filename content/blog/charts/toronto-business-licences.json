@@ -3,7 +3,7 @@
  "kind": "bars",
  "title": {
   "en": "Toronto business licences without a cancel date, by category (City of Toronto data, December 7, 2026)",
-  "fr": "Licences d’entreprise de Toronto sans date d’annulation, par catégorie (données de la Ville, 7 décembre 2026)"
+  "fr": "Permis d’entreprise de Toronto sans date d’annulation, par catégorie (données de la Ville, 7 décembre 2026)"
  },
  "rows": [
   {
@@ -16,7 +16,7 @@
   {
    "label": {
     "en": "Take-out or retail food establishment",
-    "fr": "Commerce alimentaire ou mets à emporter"
+    "fr": "Commerce alimentaire ou de mets à emporter"
    },
    "value": 6473
   },

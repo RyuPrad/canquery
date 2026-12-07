@@ -6,7 +6,7 @@ Vous voulez vérifier qu’un organisme de bienfaisance est enregistré auprès 
 | Contenu | Les organismes de bienfaisance enregistrés, d’après la déclaration annuelle T3010 |
 | Édition utilisée | Liste 2025 : 79 174 organismes dans la table Identification au 7 décembre 2026 |
 | Recherche par | **BN**, **Legal Name**, **Account Name**, **Category**, **City**, **Province** |
-| Années antérieures | Une liste par année, depuis 2006 |
+| Années antérieures | Une liste par année, depuis 1990 |
 | Dans CanQuery | Une table en direct à chercher, filtrer et représenter, avec export CSV jusqu’à 10 000 lignes |
 | Statut actuel | À confirmer dans la liste en ligne des organismes de bienfaisance de l’ARC |
 
@@ -21,7 +21,7 @@ La table est lue en direct depuis le DataStore du gouvernement du Canada et ne n
 
 ## Ce que contient la liste 2025
 
-Au 7 décembre 2026, la table Identification de la liste 2025 comptait 79 174 organismes enregistrés : 68 273 de désignation **C** (organisme de bienfaisance), 6 579 de désignation **B** (fondation privée) et 4 322 de désignation **A** (fondation publique). La liste 2024 en comptait 83 761. L’ARC actualise la liste d’une année après sa première parution (elle définit la « Date de publication » de la liste 2025, le 4 novembre 2026, comme son dernier rafraîchissement) : comparez les chiffres de deux années en gardant cela à l’esprit.
+Au 7 décembre 2026, la table Identification de la liste 2025 comptait 79 174 organismes enregistrés : 68 273 de désignation **C** (organisme de bienfaisance), 6 579 de désignation **B** (fondation privée) et 4 322 de désignation **A** (fondation publique). La liste 2024 en comptait 83 761 le même jour. Un écart entre les listes de deux années ne mesure pas à lui seul les organismes ouverts ou fermés : chaque liste est compilée à partir des déclarations des organismes, et l’ARC indique la date du dernier rafraîchissement d’une liste comme sa « Date de publication » (le 4 novembre 2026 pour la liste 2025).
 
 ![Graphique à barres des organismes de la Liste 2025 de l’ARC par province au 7 décembre 2026 : l’Ontario (28 886), le Québec (14 340), la Colombie-Britannique (11 594) et l’Alberta (8 757) en tête; le tableau ci-dessous donne tous les chiffres.](/guide-charts/cra-list-of-charities.fr.svg)
 
@@ -54,7 +54,7 @@ Chaque table est une table en direct sur CanQuery, avec les mêmes outils de rec
 
 Une ligne de la table Identification indique que l’ARC a inscrit l’organisme dans sa liste 2025; elle n’indique pas son statut aujourd’hui. La liste en ligne des organismes de bienfaisance de l’ARC est la source officielle pour confirmer l’enregistrement, la révocation ou l’annulation en vigueur avant d’émettre ou de réclamer un reçu. Les données reflètent ce que chaque organisme a déclaré, et l’ARC les publie telles que fournies.
 
-L’ARC publie une liste pour chaque année depuis 2006. Comparez un même organisme d’une année à l’autre avec les listes [2024](/datasets/80c00cdb-1358-415c-bb8b-0de7f12675b8) et [2023](/datasets/05b3abd0-e70f-4b3b-a9c5-acc436bd15b6), en lisant la fin d’exercice dans **Information générale** plutôt qu’en supposant une année civile.
+L’ARC publie une liste pour chaque année depuis 1990. Comparez un même organisme d’une année à l’autre avec les listes [2024](/datasets/80c00cdb-1358-415c-bb8b-0de7f12675b8) et [2023](/datasets/05b3abd0-e70f-4b3b-a9c5-acc436bd15b6), en lisant la fin d’exercice dans **Information générale** plutôt qu’en supposant une année civile.
 
 ## Vérifier la source officielle
 

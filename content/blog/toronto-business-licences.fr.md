@@ -8,7 +8,7 @@ Le jeu couvre des catégories commerciales comme les établissements de restaura
 | Contenu | Les permis et licences d’entreprise par catégorie; les permis personnels, comme ceux des chauffeurs de taxi, ne sont pas inclus |
 | Taille | 160 378 dossiers au 7 décembre 2026, dont 37 521 sans **Cancel Date** |
 | Recherche par | **Operating Name**, **Client Name**, rue, **Category**, **Licence No.**, **Ward** |
-| Toujours actif? | Un dossier avec une **Cancel Date** n’est plus un permis actif |
+| Toujours actif? | Un dossier dont la **Cancel Date** est passée n’est plus un permis actif |
 | Dans CanQuery | Une table en direct actualisée à partir du DataStore de la Ville, avec export CSV jusqu’à 10 000 lignes |
 
 ## Ouvrir la table des permis d’entreprise
@@ -29,14 +29,14 @@ Une recherche vide ne prouve pas qu’une entreprise n’a pas de permis. Elle p
 
 ## Les permis sans date d’annulation
 
-Au 7 décembre 2026, la table comptait 160 378 dossiers. 37 521 n’avaient pas de **Cancel Date**, répartis dans 72 catégories, et la Ville avait mis à jour un dossier pour la dernière fois le 5 décembre 2026. Les restaurants ou débits de boissons et les commerces alimentaires ou de mets à emporter en représentent 14 403.
+Au 7 décembre 2026, la table comptait 160 378 dossiers. Parmi eux, 37 521 n’avaient pas de **Cancel Date**, répartis dans 72 catégories, et 4 en avaient une encore à venir; la plus récente **Last Record Update** datait du 5 décembre 2026. Les restaurants ou débits de boissons et les commerces alimentaires ou de mets à emporter en représentent 14 403.
 
-![Graphique à barres des dossiers de permis d’entreprise de Toronto sans Cancel Date par catégorie au 7 décembre 2026 : restaurants ou débits de boissons (7 930), commerces alimentaires ou mets à emporter (6 473) et propriétaires de taxi (4 198) en tête, et 9 871 dans les 65 autres catégories; le tableau ci-dessous donne tous les chiffres.](/guide-charts/toronto-business-licences.fr.svg)
+![Graphique à barres des dossiers de permis d’entreprise de Toronto sans Cancel Date par catégorie au 7 décembre 2026 : restaurants ou débits de boissons (7 930), commerces alimentaires ou de mets à emporter (6 473) et propriétaires de taxi (4 198) en tête, et 9 871 dans les 65 autres catégories; le tableau ci-dessous donne tous les chiffres.](/guide-charts/toronto-business-licences.fr.svg)
 
 | Catégorie (telle que la Ville l’inscrit) | Dossiers sans Cancel Date |
 |---|---|
 | EATING OR DRINKING ESTABLISHMENT (restaurant ou débit de boissons) | 7 930 |
-| TAKE-OUT OR RETAIL FOOD ESTABLISHMENT (commerce alimentaire ou mets à emporter) | 6 473 |
+| TAKE-OUT OR RETAIL FOOD ESTABLISHMENT (commerce alimentaire ou de mets à emporter) | 6 473 |
 | TAXICAB OWNER (propriétaire de taxi) | 4 198 |
 | PERSONAL SERVICES SETTINGS (établissement de services personnels) | 3 619 |
 | PUBLIC GARAGE (garage public) | 2 984 |
@@ -44,7 +44,7 @@ Au 7 décembre 2026, la table comptait 160 378 dossiers. 37 521 n’avaient pas 
 | COMMERCIAL PARKING LOT (stationnement commercial) | 1 019 |
 | Les 65 autres catégories | 9 871 |
 
-Pour lister une catégorie, filtrez **Category** avec sa valeur exacte, comme `=BUILDING RENOVATOR`; les dossiers du résultat qui ont une **Cancel Date** ne sont plus actifs.
+Pour lister une catégorie, filtrez **Category** avec sa valeur exacte, comme `=BUILDING RENOVATOR`; les dossiers du résultat dont la **Cancel Date** est passée ne sont plus actifs.
 
 ## Suivre la source officielle
 

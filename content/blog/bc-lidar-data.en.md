@@ -4,7 +4,7 @@ You need elevation or terrain data for a part of British Columbia: a bare-earth 
 |---|---|
 | Provincial portal | LidarBC, managed by GeoBC |
 | Products | Point clouds (LAZ), digital elevation models (1-metre and 10-metre GeoTIFF), surface models, canopy height models and tree metrics |
-| Provincial coverage | 211,974 km² available on the portal, according to LidarBC's bulletin of September 1, 2026, still the latest on December 7, 2026; new data is added monthly |
+| Provincial coverage | 211,974 km² available on the portal, according to LidarBC's bulletin of September 1, 2026, still the latest on December 7, 2026; LidarBC says it publishes new products monthly |
 | Federal point clouds | NRCan's CanElevation Series, as LAZ or Cloud Optimized Point Cloud (COPC) files |
 | City example | Abbotsford's 2020 survey: 541 tiles, each with its own LAS file |
 | Licence | Open Government Licence – British Columbia (LidarBC) and – Canada (NRCan), with no fees |

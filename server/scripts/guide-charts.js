@@ -46,9 +46,13 @@ function textWidth(text, size = FONT) {
 
 const escape = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const round = value => Math.round(value * 10) / 10;
-// Counts as whole numbers; a share (format percent, a value from 0 to 1) with one decimal, and its axis without.
-const number = (value, lang, format, axis = false) => new Intl.NumberFormat(lang === 'fr' ? 'fr-CA' : 'en-CA', format === 'percent'
-    ? { style: 'percent', minimumFractionDigits: axis ? 0 : 1, maximumFractionDigits: axis ? 0 : 1 } : {}).format(value);
+// Counts as whole numbers; a share (format percent, a value from 0 to 1) with one decimal, and its
+// axis ticks with as many decimals as their step needs (none for 20%, one for 2.5%).
+function number(value, lang, format, digits = 1) {
+    return new Intl.NumberFormat(lang === 'fr' ? 'fr-CA' : 'en-CA', format === 'percent'
+        ? { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits } : {}).format(value);
+}
+const unitOf = (spec, lang) => (spec.unit ? '\u00a0' + spec.unit[lang] : '');
 
 function label(row, lang) {
     const text = row.label && row.label[lang];
@@ -92,7 +96,7 @@ function bars(spec, lang) {
     const rows = spec.rows;
     if (rows.length < 2 || rows.length > MAX_ROWS) throw new Error(spec.id + ': bars need 2 to ' + MAX_ROWS + ' rows');
     const labels = rows.map(row => lines(label(row, lang), spec.id + ' (' + lang + ')'));
-    const values = rows.map(row => number(row.value, lang, spec.format) + (spec.unit ? '\u00a0' + spec.unit[lang] : ''));
+    const values = rows.map(row => number(row.value, lang, spec.format) + unitOf(spec, lang));
     const labelWidth = Math.max(...labels.flat().map(text => textWidth(text)));
     const x0 = PAD + labelWidth + 10;
     const valueWidth = Math.max(...values.map(text => textWidth(text))) + 8;
@@ -118,57 +122,76 @@ function bars(spec, lang) {
     return body;
 }
 
-function niceStep(max, ticks = 4) {
-    const raw = max / ticks;
-    const power = 10 ** Math.floor(Math.log10(raw));
-    for (const factor of [1, 2, 2.5, 5, 10]) if (power * factor >= raw) return power * factor;
-    return power * 10;
+// The value axis: a round step (1, 2, 2.5 or 5 times a power of ten) for 4 to 6 intervals, whichever
+// ends closest above the largest value; a count's step is at least 1.
+function niceAxis(max, percent) {
+    let best = null;
+    for (const intervals of [4, 5, 6]) {
+        const raw = max / intervals;
+        const power = 10 ** Math.floor(Math.log10(raw));
+        let step = [1, 2, 2.5, 5, 10].map(factor => power * factor).find(candidate => candidate >= raw);
+        if (!percent) step = Math.max(1, step);
+        const top = step * Math.ceil(max / step - 1e-9);
+        if (!best || top < best.top - 1e-9) best = { step, top };
+    }
+    return best;
 }
 
-// Columns over time or another order, with a value axis; the last, the first,
-// the largest and the smallest column carry their figure where it fits.
+// Columns over time or another order, with a value axis. The last, the first, the largest and the
+// smallest column carry their figure, in that order of priority: above the tallest column under it,
+// clear of the axis labels, and left to the table under the chart when it would touch one already placed.
 function columns(spec, lang) {
     const rows = spec.rows;
     if (rows.length < 2 || rows.length > MAX_COLUMNS) throw new Error(spec.id + ': columns need 2 to ' + MAX_COLUMNS + ' rows');
     const max = Math.max(...rows.map(row => row.value));
-    const step = niceStep(max);
-    const top = step * Math.ceil(max / step);
+    if (!(max > 0)) throw new Error(spec.id + ': columns need a value above zero');
+    const { step, top } = niceAxis(max, spec.format === 'percent');
+    // A percent tick shows as many decimals as its step needs: 20% none, 2.5% one, 0.25% two.
+    let digits = 0;
+    while (spec.format === 'percent' && digits < 3 && Math.abs(Math.round(step * 100 * 10 ** digits) - step * 100 * 10 ** digits) > 1e-6) digits += 1;
     const ticks = [];
     for (let k = 0; k * step <= top + step / 2; k += 1) ticks.push(Math.round(k * step * 1e6) / 1e6);
-    const tickWidth = Math.max(...ticks.map(value => textWidth(number(value, lang, spec.format, true), SMALL)));
+    const tickWidth = Math.max(...ticks.map(value => textWidth(number(value, lang, spec.format, digits), SMALL)));
     const x0 = PAD + tickWidth + 8;
     const plotTop = PAD + 18;
     const base = HEIGHT - PAD - 22;
     const band = (WIDTH - PAD - x0) / rows.length;
     const thickness = Math.min(24, Math.round(band * 0.6));
+    for (const row of rows) {
+        if (textWidth(label(row, lang), SMALL) > band - 2) throw new Error(spec.id + ': the label "' + label(row, lang) + '" is wider than its column (' + lang + ')');
+    }
+    const heightOf = value => (base - plotTop) * value / top;
+    const left = index => x0 + band * index + (band - thickness) / 2;
     let body = '';
     for (const value of ticks) {
-        const y = round(base - (base - plotTop) * value / top);
+        const y = round(base - heightOf(value));
         body += '<line class="' + (value === 0 ? 'a' : 'g') + '" x1="' + round(x0) + '" x2="' + (WIDTH - PAD) + '" y1="' + y + '" y2="' + y + '" stroke-width="1"/>' +
-            '<text class="m n" x="' + round(x0 - 8) + '" y="' + y + '" dy="0.35em" text-anchor="end" style="font-size:' + SMALL + 'px">' + escape(number(value, lang, spec.format, true)) + '</text>';
+            '<text class="m n" x="' + round(x0 - 8) + '" y="' + y + '" dy="0.35em" text-anchor="end" style="font-size:' + SMALL + 'px">' + escape(number(value, lang, spec.format, digits)) + '</text>';
     }
     const largest = rows.reduce((best, row, index) => (row.value > rows[best].value ? index : best), 0);
     const smallest = rows.reduce((best, row, index) => (row.value < rows[best].value ? index : best), 0);
-    // Figures for the last, the first, the largest and the smallest column, in that order of
-    // priority; one that would touch a figure already placed is left to the table under the chart.
     const placed = [];
     for (const index of [rows.length - 1, 0, largest, smallest]) {
-        const middle = x0 + band * index + band / 2;
-        const half = textWidth(number(rows[index].value, lang, spec.format), SMALL) / 2 + 10;
-        if (placed.some(other => other.index === index || Math.abs(other.middle - middle) < other.half + half)) continue;
-        placed.push({ index, middle, half });
+        if (placed.some(other => other.index === index)) continue;
+        const text = number(rows[index].value, lang, spec.format);
+        const half = textWidth(text, SMALL) / 2;
+        // Centred over its column, but inside the plot: never over the axis labels or past the edge.
+        const middle = Math.min(Math.max(x0 + band * index + band / 2, x0 + 2 + half), WIDTH - PAD - half);
+        const from = middle - half - 3;
+        const to = middle + half + 3;
+        const under = rows.filter((_, other) => left(other) < to && left(other) + thickness > from);
+        const y = base - Math.max(...under.map(row => heightOf(row.value))) - 6;
+        // Another figure is touched when their boxes (a line of text, with a little air) overlap.
+        if (placed.some(other => other.from < to && from < other.to && Math.abs(other.y - y) < SMALL + 3)) continue;
+        placed.push({ index, text, middle, from, to, y });
     }
-    const marked = new Set(placed.map(entry => entry.index));
     rows.forEach((row, index) => {
-        const x = x0 + band * index + (band - thickness) / 2;
-        const height = (base - plotTop) * row.value / top;
-        const middle = round(x + thickness / 2);
-        body += column(x, base, height, thickness) +
-            '<text class="m" x="' + middle + '" y="' + round(base + 16) + '" text-anchor="middle" style="font-size:' + SMALL + 'px">' + escape(label(row, lang)) + '</text>';
-        if (marked.has(index)) {
-            body += '<text class="t n" x="' + middle + '" y="' + round(base - height - 6) + '" text-anchor="middle" style="font-size:' + SMALL + 'px">' + escape(number(row.value, lang, spec.format)) + '</text>';
-        }
+        body += column(left(index), base, heightOf(row.value), thickness) +
+            '<text class="m" x="' + round(left(index) + thickness / 2) + '" y="' + round(base + 16) + '" text-anchor="middle" style="font-size:' + SMALL + 'px">' + escape(label(row, lang)) + '</text>';
     });
+    for (const figure of placed.sort((a, b) => a.index - b.index)) {
+        body += '<text class="t n" x="' + round(figure.middle) + '" y="' + round(figure.y) + '" text-anchor="middle" style="font-size:' + SMALL + 'px">' + escape(figure.text) + '</text>';
+    }
     return body;
 }
 
@@ -178,6 +201,7 @@ function renderChart(spec, lang) {
     }
     const title = spec.title && spec.title[lang];
     if (typeof title !== 'string' || !title.trim()) throw new Error(spec.id + ': the chart needs a title in ' + lang);
+    if (spec.unit && (typeof spec.unit[lang] !== 'string' || !spec.unit[lang].trim())) throw new Error(spec.id + ': the chart\'s unit needs a form in ' + lang);
     const body = spec.kind === 'columns' ? columns(spec, lang) : spec.kind === 'bars' ? bars(spec, lang) : null;
     if (body === null) throw new Error(spec.id + ': unknown chart kind');
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '" viewBox="0 0 ' + WIDTH + ' ' + HEIGHT + '" role="img" lang="' + lang + '">' +

@@ -2,7 +2,7 @@ Vous voulez vérifier si une entreprise est constituée en société de régime 
 
 ## Rechercher les sociétés par actions actives
 
-1. [Ouvrez la table française des sociétés par actions actives dans CanQuery](/resources/a1cbafa3-df2b-44c9-8488-833b31b76e01). Le fichier du 6 décembre 2026 compte 646 294 sociétés en 104 Mo : la première ouverture prépare la copie de CanQuery et prend un certain temps, pendant lequel la page affiche sa progression. L’[édition anglaise du même fichier](/resources/7b6dd154-aa04-46ce-8880-ce4a5fa0a680) fonctionne de la même façon.
+1. [Ouvrez la table française des sociétés par actions actives dans CanQuery](/resources/a1cbafa3-df2b-44c9-8488-833b31b76e01). Le fichier du 6 décembre 2026 compte 646 294 sociétés (112 Mo). Si aucune copie n’est prête, ouvrir la table en prépare une, ce qui prend un certain temps pour un fichier de cette taille; la page affiche la progression. L’[édition anglaise du même fichier](/resources/7b6dd154-aa04-46ce-8880-ce4a5fa0a680) fonctionne de la même façon.
 2. Saisissez le nom de la société dans le champ de recherche. Le fichier enregistre deux formes de nom, **Dénomination sociale - version 1** et **Dénomination sociale - version 2** : une société bilingue ou numérotée peut apparaître sous l’une ou l’autre.
 3. Lisez ensemble **Numéro de société**, **Numéro d’entreprise (NE)**, **Régime législatif**, **Statut** et **Détail du statut**, puis **Date d’anniversaire**, **Année du dernier dépôt annuel** et **Date de la dernière assemblée annuelle** pour voir si la société tient ses dépôts à jour.
 4. Pour lister les sociétés enregistrées dans une ville, filtrez **Municipalité/ville** avec une valeur exacte comme `=WINNIPEG` et, au besoin, **Province/territoire**. Le signe `=` sélectionne l’égalité selon l’orthographe du fichier, qui inscrit Terre-Neuve-et-Labrador sous le code `NF`. Exportez jusqu’à 10 000 lignes en CSV; pour une grande ville, affinez par ville et par début de code postal afin d’obtenir un extrait complet.
@@ -17,7 +17,7 @@ Le jeu n’inclut pas les sociétés créées en vertu des lois sur les institut
 
 ## Les quatre sous-ensembles au 6 décembre 2026
 
-Les fichiers de Corporations Canada du 6 décembre 2026 comptaient 646 294 sociétés par actions actives, 51 512 autres sociétés actives, 843 386 sociétés par actions inactives et 43 132 autres sociétés inactives. 29 809 sociétés par actions actives avaient un **Détail du statut**, dont 28 782 « Actif - Dissolution en attente (non-conformité) ». Selon la province de leur siège, 447 312 étaient en Ontario et 117 171 au Québec.
+Les fichiers de Corporations Canada du 6 décembre 2026 comptaient 646 294 sociétés par actions actives, 51 512 autres sociétés actives, 843 386 sociétés par actions inactives et 43 132 autres sociétés inactives. Parmi les sociétés par actions actives, 29 809 avaient un **Détail du statut**, dont 28 782 « Actif - Dissolution en attente (non-conformité) ». Selon la province de leur siège, 447 312 étaient en Ontario et 117 171 au Québec.
 
 ![Graphique à barres des 646 294 sociétés par actions fédérales actives par province du siège dans le fichier de Corporations Canada du 6 décembre 2026 : l’Ontario (447 312), le Québec (117 171), la Colombie-Britannique (28 481) et l’Alberta (25 141) en tête; le tableau ci-dessous donne tous les chiffres.](/guide-charts/federal-corporations-search.fr.svg)
 

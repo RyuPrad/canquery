@@ -33,9 +33,9 @@ Le jeu s’intitule **Tremblements de terre au Canada 2010-2019**, mais ses fich
 
 Des magnitudes de types différents ne sont pas strictement comparables : lisez le **type de magnitude** avant de classer des événements, et indiquez-le quand vous citez une valeur. Séismes Canada estime l’incertitude d’une magnitude à environ plus ou moins 0,3 unité. La plupart des lignes sont de petits événements : plus de quatre sur cinq ont une magnitude inférieure à 3.
 
-## L’archive par magnitude, et les événements depuis
+## L’archive par magnitude, et les événements depuis 2019
 
-Les 101 365 événements de l’archive vont du 1er janvier 1985 au 31 décembre 2019, et RNCan a modifié le fichier pour la dernière fois le 26 juillet 2024. La plupart sont faibles : 84 028 ont une magnitude inférieure à 3, et 48 une magnitude de 6 ou plus. Les chiffres ci-dessous réunissent les magnitudes de types différents (**type de magnitude**).
+Les 101 365 événements de l’archive vont du 1er janvier 1985 au 31 décembre 2019, et la copie sur le serveur de RNCan a été modifiée pour la dernière fois le 26 juillet 2024. La plupart sont faibles : 84 028 ont une magnitude inférieure à 3, et 48 une magnitude de 6 ou plus. Les chiffres ci-dessous réunissent les magnitudes de types différents (**type de magnitude**).
 
 ![Graphique à barres des 101 365 séismes de l’archive de RNCan de 1985 à 2019 par magnitude : 48 100 sous 2, 35 928 de 2 à 2,9, 14 732 de 3 à 3,9, 2 231 de 4 à 4,9, 326 de 5 à 5,9 et 48 de 6 et plus.](/guide-charts/canada-earthquakes.fr.svg)
 
@@ -48,7 +48,7 @@ Les 101 365 événements de l’archive vont du 1er janvier 1985 au 31 décembre
 | 5 à 5,9 | 326 |
 | 6 et plus | 48 |
 
-Pour les années qui suivent l’archive, le catalogue de Séismes Canada fait foi. Au 7 décembre 2026, son service d’événements recensait 6 533 événements pour 2025; 1 423 portent une étiquette comme dynamitage, événement minier ou événement soupçonné d’être lié à l’industrie plutôt qu’une distance depuis un lieu. Le plus fort de l’année est un séisme de magnitude 7,0 (Mw) survenu le 6 décembre 2025 à 120 km à l’OSO de Haines Junction, au Yukon.
+Pour les années qui suivent l’archive, le catalogue de Séismes Canada fait foi. Au 7 décembre 2026, son service d’événements recensait 6 533 événements pour 2025; 1 423 portent, avant le lieu, une étiquette comme Dynamitage, Événement minier ou Événement lié à l’industrie soupçonné. Le plus fort de l’année est un séisme de magnitude 7,0 (Mw) survenu le 6 décembre 2025 à 120 km à l’OSO de Haines Junction, au Yukon.
 
 ## Connaître les limites
 

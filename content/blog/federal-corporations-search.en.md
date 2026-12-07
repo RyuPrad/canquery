@@ -2,7 +2,7 @@ You want to check whether a company is incorporated federally, find its corporat
 
 ## Search the active business corporations
 
-1. [Open the active business corporations table in CanQuery](/resources/7b6dd154-aa04-46ce-8880-ce4a5fa0a680). The file of December 6, 2026 holds 646,294 corporations in 104 MB, so the first opening prepares CanQuery's copy and takes a while; the page shows its progress. The [French edition of the same file](/resources/a1cbafa3-df2b-44c9-8488-833b31b76e01) works the same way.
+1. [Open the active business corporations table in CanQuery](/resources/7b6dd154-aa04-46ce-8880-ce4a5fa0a680). The file of December 6, 2026 holds 646,294 corporations (104 MB). When no copy is ready, opening the table prepares one, which takes a while for a file this size; the page shows the progress. The [French edition of the same file](/resources/a1cbafa3-df2b-44c9-8488-833b31b76e01) works the same way.
 2. Type the corporation's name in the search box. The file records two name forms, **Corporate name - form 1** and **Corporate name - form 2**, so a bilingual or numbered company can appear under either.
 3. Read **Corporation number**, **Business number (BN)**, **Governing legislation**, **Status** and **Status Detail** together, then **Anniversary date**, **Year of last annual filing** and **Date of last annual meeting** to see whether the corporation is keeping up its filings.
 4. To list the corporations registered in one city, filter **City/town** with an exact value such as `=WINNIPEG` and, if needed, **Province/territory**. The leading `=` selects equality using the spelling in the file, which writes Newfoundland and Labrador as `NF`. Export up to 10,000 rows as CSV; narrow by city and postal code prefix for a complete extract of a large city.
@@ -17,7 +17,7 @@ The dataset does not include corporations created under financial legislation, s
 
 ## The four subsets on December 6, 2026
 
-Corporations Canada's files of December 6, 2026 held 646,294 active business corporations, 51,512 other active corporations, 843,386 inactive business corporations and 43,132 other inactive corporations. 29,809 of the active business corporations had a **Status Detail**, among them 28,782 marked Active - Dissolution Pending (non-compliance). By the province of their registered office, 447,312 were in Ontario and 117,171 in Quebec.
+Corporations Canada's files of December 6, 2026 held 646,294 active business corporations, 51,512 other active corporations, 843,386 inactive business corporations and 43,132 other inactive corporations. Of the active business corporations, 29,809 had a **Status Detail**, among them 28,782 marked Active - Dissolution Pending (non-compliance). By the province of their registered office, 447,312 were in Ontario and 117,171 in Quebec.
 
 ![Bar chart of the 646,294 active federal business corporations by province of the registered office in Corporations Canada's file of December 6, 2026: Ontario 447,312, Quebec 117,171, British Columbia 28,481 and Alberta 25,141 lead; the table below gives every figure.](/guide-charts/federal-corporations-search.en.svg)
 

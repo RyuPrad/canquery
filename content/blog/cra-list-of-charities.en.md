@@ -6,7 +6,7 @@ You want to check that a charity is registered with the Canada Revenue Agency (C
 | What it lists | Registered charities, compiled from the annual T3010 return |
 | Edition in this guide | 2025 List of charities: 79,174 charities in the Identification table on December 7, 2026 |
 | Search by | **BN**, **Legal Name**, **Account Name**, **Category**, **City**, **Province** |
-| Earlier years | One list per year, back to 2006 |
+| Earlier years | One list per year, back to 1990 |
 | On CanQuery | A live table you can search, filter and chart, with CSV export of up to 10,000 rows |
 | Current status | Confirm it in the CRA's online charities listing |
 
@@ -21,7 +21,7 @@ The table is read live from the Government of Canada's DataStore, so it needs no
 
 ## What the 2025 list holds
 
-On December 7, 2026 the Identification table of the 2025 list held 79,174 charities: 68,273 charitable organizations (designation **C**), 6,579 private foundations (**B**) and 4,322 public foundations (**A**). The 2024 list held 83,761. The CRA refreshes a year's list after it first appears (it defines the 2025 list's "Date Published", November 4, 2026, as its last refresh), so compare two years' counts with that in mind.
+On December 7, 2026 the Identification table of the 2025 list held 79,174 charities: 68,273 charitable organizations (designation **C**), 6,579 private foundations (**B**) and 4,322 public foundations (**A**). The 2024 list held 83,761 the same day. A difference between two years' lists is not by itself a count of charities that opened or closed: each list is compiled from the returns charities file, and the CRA gives the date of a list's last refresh as its "Date Published" (November 4, 2026 for the 2025 list).
 
 ![Bar chart of the charities in the CRA's 2025 List of charities by province on December 7, 2026: Ontario 28,886, Quebec 14,340, British Columbia 11,594 and Alberta 8,757 lead; the table below gives every figure.](/guide-charts/cra-list-of-charities.en.svg)
 
@@ -54,7 +54,7 @@ Each table is a live table on CanQuery with the same search, filter, chart and e
 
 A row in the Identification table shows that the CRA recorded the charity in its 2025 list; it does not show the charity's status today. The CRA's online charities listing is the authoritative place to confirm current registration, revocation or annulment before issuing or claiming a receipt. The data reflects what each organization reported on its return, and the CRA publishes it as provided.
 
-The CRA publishes a list for each year back to 2006. Compare the same charity across years using the [2024](/datasets/80c00cdb-1358-415c-bb8b-0de7f12675b8) and [2023](/datasets/05b3abd0-e70f-4b3b-a9c5-acc436bd15b6) lists, but read the fiscal period end in **General information** rather than assuming a calendar year.
+The CRA publishes a list for each year back to 1990. Compare the same charity across years using the [2024](/datasets/80c00cdb-1358-415c-bb8b-0de7f12675b8) and [2023](/datasets/05b3abd0-e70f-4b3b-a9c5-acc436bd15b6) lists, but read the fiscal period end in **General information** rather than assuming a calendar year.
 
 ## Check the official source
 

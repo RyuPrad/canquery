@@ -2,8 +2,8 @@
  "id": "calgary-ward-map",
  "kind": "columns",
  "title": {
-  "en": "Residents per ward in Calgary’s 2021 ward boundary set (census totals as the City published them in June 2020)",
-  "fr": "Résidents par quartier dans les limites de 2021 de Calgary (totaux du recensement publiés par la Ville en juin 2020)"
+  "en": "Residents per ward in Calgary’s 2021 ward boundary set (census totals in the set whose Date of Last Update is June 15, 2020)",
+  "fr": "Résidents par quartier dans le découpage de 2021 de Calgary (totaux du recensement de l’ensemble dont la date de dernière mise à jour est le 15 juin 2020)"
  },
  "rows": [
   {

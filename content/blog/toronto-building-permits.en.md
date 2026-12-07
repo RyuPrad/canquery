@@ -37,7 +37,7 @@ This is also an active-records dataset, not a complete history of every building
 
 ## Active records by permit type
 
-On December 7, 2026 the table held 185,478 active records for 164,570 permit numbers, under 24 permit types; the most recent application was dated December 4, 2026. 110,699 of the records had the status **Inspection**, 35,190 **Permit Issued** and 19,651 **Revision Issued**.
+On December 7, 2026 the table held 185,478 active records for 164,570 permit numbers, in 24 permit types; the most recent application was dated December 4, 2026. The status was **Inspection** for 110,699 records, **Permit Issued** for 35,190 and **Revision Issued** for 19,651.
 
 ![Bar chart of the records in Toronto's active building permits by permit type on December 7, 2026: small residential projects 41,213, plumbing 39,214 and mechanical 33,433 lead; the table below gives every figure.](/guide-charts/toronto-building-permits.en.svg)
 
@@ -52,7 +52,7 @@ On December 7, 2026 the table held 185,478 active records for 164,570 permit num
 | Fire/Security Upgrade | 5,805 |
 | The other 17 types | 10,632 |
 
-A permit can have several records, one for each revision (**REVISION_NUM**): 17,207 permit numbers had more than one, so these are counts of records rather than of permits.
+A permit can have several records, usually one for each revision (**REVISION_NUM**): 17,207 permit numbers had more than one, so these are counts of records rather than of permits.
 
 ## Check dates and the official source
 

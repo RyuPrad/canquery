@@ -25,7 +25,7 @@ Près d’une limite, zoomez davantage avant de conclure. Si vous ne pouvez touj
 2. Cherchez le nom du quartier ou filtrez **WARD_NUMBER**, puis lisez **COUNCILLOR**, **PHONE_NUMBER** et **EMAIL_ADDRESS**.
 3. **URL_LINK** ouvre la page du conseiller sur toronto.ca, avec les adresses de ses bureaux, ses numéros de téléphone et son courriel.
 
-Lisez les champs du conseiller avec leur date. Au 7 décembre 2026, les 25 lignes de la table nommaient les mêmes conseillers que la page [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) de la Ville : le conseil élu le 26 octobre 2026, en fonction depuis le 15 novembre 2026. **DATE_EFFECTIVE** indiquait encore 2025-04-16 sur chaque ligne : la date seule ne dit donc pas quel conseil une ligne décrit. Le Bureau du greffier municipal met le jeu de données à jour à mesure que l’information devient disponible; cherchez votre adresse sur la page Members of Council avant d’écrire à un conseiller.
+Ne vous fiez pas à **DATE_EFFECTIVE** pour dater les champs du conseiller. Au 7 décembre 2026, les 25 lignes de la table nommaient les mêmes conseillers que la page [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) de la Ville, le conseil élu le 26 octobre 2026 et en fonction depuis le 15 novembre 2026, alors que **DATE_EFFECTIVE** indiquait encore 2025-04-16 sur chaque ligne. Le Bureau du greffier municipal met le jeu de données à jour à mesure que l’information devient disponible; cherchez votre adresse sur la page Members of Council avant d’écrire à un conseiller.
 
 ## Télécharger les limites des quartiers
 

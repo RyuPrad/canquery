@@ -14,7 +14,7 @@ You want to know which Calgary ward an address belongs to, who the ward's counci
 2. Zoom to an address and select the polygon covering it. **ward_num** is the ward and **councillor** names its councillor.
 3. The councillor's name is the one the City recorded when it last updated the dataset. Before you write to a councillor, confirm the name on the City's website.
 
-On December 7, 2026 the dataset, which the City last updated on December 1, 2026, named the same 14 councillors as the City's [City Council page](https://www.calgary.ca/council/citycouncil.html): the council elected on October 20, 2025.
+On December 7, 2026 the dataset named the same 14 councillors as the City's [council page](https://www.calgary.ca/council/citycouncil.html), the council elected on October 20, 2025. Its rows were last updated on December 1, 2026.
 
 | Ward (**ward_num**) | Councillor (**councillor**) |
 |---|---|
@@ -41,7 +41,7 @@ On December 7, 2026 the dataset, which the City last updated on December 1, 2026
 
 The table has 14 rows and is prepared the first time someone opens it.
 
-![Column chart of the residents in each of Calgary's 14 wards in the 2021 boundary set, as the City last updated it on June 15, 2020: from 81,482 in Ward 3 to 105,331 in Ward 11; the table below gives every figure.](/guide-charts/calgary-ward-map.en.svg)
+![Column chart of the residents in each of Calgary's 14 wards in the 2021 boundary set, whose Date of Last Update is June 15, 2020: from 81,482 in Ward 3 to 105,331 in Ward 11; the table below gives every figure.](/guide-charts/calgary-ward-map.en.svg)
 
 | Ward (**WardNumber**) | Residents (**SUM_RES_CNT**) |
 |---|---|
@@ -60,7 +60,7 @@ The table has 14 rows and is prepared the first time someone opens it.
 | 13 | 91,235 |
 | 14 | 85,066 |
 
-The City last updated the 2021 set on June 15, 2020, and its description does not name the census year. These totals describe the 2021 boundaries, which differ from the current ones in a few wards (see below).
+The 2021 set's Date of Last Update is June 15, 2020, and its description does not name the census year. These totals describe the 2021 boundaries, which differ from the current ones in a few wards (see below).
 
 ## Read the fields
 

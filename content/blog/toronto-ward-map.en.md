@@ -23,7 +23,7 @@ Near a boundary, zoom in further before you decide. If you still cannot tell, th
 2. Search for the ward's name or filter **WARD_NUMBER**, then read **COUNCILLOR**, **PHONE_NUMBER** and **EMAIL_ADDRESS**.
 3. **URL_LINK** opens the councillor's page on toronto.ca, with the councillor's office addresses, phone numbers and email.
 
-Read the councillor fields with their date. On December 7, 2026 the table's 25 rows named the same councillors as the City's [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) page: the council elected on October 26, 2026, in office since November 15, 2026. **DATE_EFFECTIVE** still read 2025-04-16 on every row, so the date alone does not tell you which council a row describes. The City Clerk's Office refreshes the dataset as new information is available; look up your address on the Members of Council page before you write to a councillor.
+Do not rely on **DATE_EFFECTIVE** to date the councillor fields. On December 7, 2026 the table's 25 rows named the same councillors as the City's [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) page, the council elected on October 26, 2026 and in office since November 15, 2026, while **DATE_EFFECTIVE** still read 2025-04-16 on every row. The City Clerk's Office refreshes the dataset as new information is available; look up your address on the Members of Council page before you write to a councillor.
 
 ## Download the ward boundaries
 

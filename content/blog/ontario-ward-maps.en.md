@@ -37,16 +37,16 @@ Council pages and municipal notices usually refer to the ward number, so note bo
 | Guelph | 6 | [Wards](/resources/arcgis-b24400ef03da40588723d6a7ca47e9ef-8-data?view=map) | No; wards are named after saints, such as St. George's |
 | Cambridge | 8 | [Wards](/resources/arcgis-d0553a2e9cff49e580527b05258e5d2a-20-data?view=map) | Yes, with email, phone and the number of electors |
 | Waterloo | 7 | [Wards 2026](/resources/arcgis-026226d6f7de4c47a9b034fed186b78e-0-data?view=map) | No; named wards such as Uptown and Lakeshore |
-| Whitby | 4 | [Ward Boundaries](/resources/arcgis-31ab4780b412445db594aaadc2bf0de2-0-data?view=map) | Regional councillors |
+| Whitby | 4 | [Ward Boundaries](/resources/arcgis-31ab4780b412445db594aaadc2bf0de2-0-data?view=map) | Yes, ward and regional councillors |
 | Pickering | 3 | [Wards](/resources/arcgis-f4d28946ad7443abbd9aec671877c26d-12-data?view=map) | Yes, local and regional councillors and the mayor |
 | Thunder Bay | 7 | [Wards Feature Layer](/resources/arcgis-c691fd45b6ba46be9e69c24d77bf610d-0-data?view=map) | No; named wards such as Current River |
 | Newmarket | 7 | [OPENNewmarket Ward Boundaries](/resources/arcgis-f0537eeb8e7e4f8f8f9922083e34d0e0-0-data?view=map) | Yes, in the NAME field |
 
-The ward counts are the distinct wards in each layer as CanQuery read it on November 6, 2026, or on December 7, 2026 for Ottawa and Barrie, whose layers moved to new addresses in November and December. The Toronto layer has its own guide: [Toronto ward map: find your ward and councillor](/blog/toronto-ward-map).
+The ward counts are the distinct wards in each layer as CanQuery read it on November 6, 2026, or on December 7, 2026 for Ottawa and Barrie, whose layers CanQuery now lists under new addresses. The Toronto layer has its own guide: [Toronto ward map: find your ward and councillor](/blog/toronto-ward-map).
 
 ## Read councillor names with care
 
-A councillor name in a boundary layer is the name the municipality recorded when it last updated the layer. The councils elected on October 26, 2026 took office on November 15, 2026, and each municipality updates its layer on its own schedule. On December 7, 2026 CanQuery compared the names in the 13 layers that carry them with each municipality's council page: the layers of Toronto, Ottawa, Mississauga, Markham, Barrie, Cambridge, Whitby, Pickering and Newmarket named the same councillors, while those of Hamilton (8 of its 15 wards), Greater Sudbury (7 of 12), Windsor (5 of 10) and Kitchener (2 of 10) still named someone else. Before you write to a councillor, check the municipality's council page; the layer is a good way to find your ward, not a directory of who holds the seat today.
+A councillor name in a boundary layer is the name the municipality recorded when it last updated the layer. The councils elected on October 26, 2026 took office on November 15, 2026, and each municipality updates its layer on its own schedule. On December 7, 2026 CanQuery compared the names in the 13 layers that carry them with each municipality's council page. The layers of Toronto, Ottawa, Mississauga, Markham, Barrie, Cambridge, Whitby, Pickering and Newmarket named the same councillors. Those of Hamilton (8 of its 15 wards), Greater Sudbury (7 of 12), Windsor (5 of 10) and Kitchener (2 of 10) named a different person for some wards. Before you write to a councillor, check the municipality's council page; the layer is a good way to find your ward, not a directory of who holds the seat today.
 
 Some layers name regional councillors as well: the Whitby and Pickering layers list regional councillors, who also sit on Durham Regional Council.
 

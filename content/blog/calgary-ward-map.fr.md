@@ -14,7 +14,7 @@ Vous voulez savoir à quel quartier électoral (ward) de Calgary appartient une 
 2. Zoomez sur une adresse et sélectionnez le polygone qui la couvre. **ward_num** indique le quartier et **councillor** nomme son conseiller.
 3. Le nom du conseiller est celui que la Ville a inscrit lors de sa dernière mise à jour du jeu. Avant d’écrire à un conseiller, vérifiez le nom sur le site Web de la Ville.
 
-Au 7 décembre 2026, le jeu, que la Ville a mis à jour pour la dernière fois le 1er décembre 2026, nommait les mêmes 14 conseillers que la [page du conseil municipal](https://www.calgary.ca/council/citycouncil.html) de la Ville : le conseil élu le 20 octobre 2025.
+Au 7 décembre 2026, le jeu nommait les mêmes 14 conseillers que la [page du conseil](https://www.calgary.ca/council/citycouncil.html) de la Ville, le conseil élu le 20 octobre 2025. Ses lignes ont été mises à jour pour la dernière fois le 1er décembre 2026.
 
 | Quartier (**ward_num**) | Conseiller (**councillor**) |
 |---|---|
@@ -41,7 +41,7 @@ Au 7 décembre 2026, le jeu, que la Ville a mis à jour pour la dernière fois l
 
 Le tableau compte 14 lignes et est préparé lors de la première ouverture. Les noms de colonnes restent en anglais, leur langue de publication.
 
-![Graphique à colonnes des résidents de chacun des 14 quartiers de Calgary dans le découpage de 2021, tel que la Ville l’a mis à jour pour la dernière fois le 15 juin 2020 : de 81 482 dans le quartier 3 à 105 331 dans le quartier 11; le tableau ci-dessous donne tous les chiffres.](/guide-charts/calgary-ward-map.fr.svg)
+![Graphique à colonnes des résidents de chacun des 14 quartiers de Calgary dans le découpage de 2021, dont la date de dernière mise à jour est le 15 juin 2020 : de 81 482 dans le quartier 3 à 105 331 dans le quartier 11; le tableau ci-dessous donne tous les chiffres.](/guide-charts/calgary-ward-map.fr.svg)
 
 | Quartier (**WardNumber**) | Résidents (**SUM_RES_CNT**) |
 |---|---|
@@ -60,7 +60,7 @@ Le tableau compte 14 lignes et est préparé lors de la première ouverture. Les
 | 13 | 91 235 |
 | 14 | 85 066 |
 
-La Ville a mis à jour le découpage de 2021 pour la dernière fois le 15 juin 2020, et sa description ne précise pas l’année du recensement. Ces totaux décrivent les limites de 2021, qui diffèrent des limites actuelles dans quelques quartiers (voir plus bas).
+La date de dernière mise à jour du découpage de 2021 est le 15 juin 2020, et sa description ne précise pas l’année du recensement. Ces totaux décrivent les limites de 2021, qui diffèrent des limites actuelles dans quelques quartiers (voir plus bas).
 
 ## Lire les champs
 

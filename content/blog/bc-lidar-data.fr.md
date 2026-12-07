@@ -4,7 +4,7 @@ Vous avez besoin de données d’altitude ou de terrain pour une partie de la Co
 |---|---|
 | Portail provincial | LidarBC, géré par GeoBC |
 | Produits | Nuages de points (LAZ), modèles numériques d’élévation (GeoTIFF à 1 m et 10 m), modèles de surface, modèles de hauteur du couvert et mesures des arbres |
-| Couverture provinciale | 211 974 km² offerts sur le portail selon le bulletin de LidarBC du 1er septembre 2026, toujours le plus récent le 7 décembre 2026; de nouvelles données s’ajoutent chaque mois |
+| Couverture provinciale | 211 974 km² offerts sur le portail selon le bulletin de LidarBC du 1er septembre 2026, toujours le plus récent le 7 décembre 2026; LidarBC indique publier de nouveaux produits chaque mois |
 | Nuages de points fédéraux | Série CanÉlévation de RNCan, en fichiers LAZ ou COPC (Cloud Optimized Point Cloud) |
 | Exemple municipal | Le relevé 2020 d’Abbotsford : 541 tuiles, chacune avec son fichier LAS |
 | Licence | Licence du gouvernement ouvert de la Colombie-Britannique (LidarBC) et du Canada (RNCan), sans frais |
