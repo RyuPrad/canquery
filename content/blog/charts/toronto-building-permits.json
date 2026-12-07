@@ -1,0 +1,66 @@
+{
+ "id": "toronto-building-permits",
+ "kind": "bars",
+ "title": {
+  "en": "Records in Toronto’s active building permits, by permit type (City of Toronto data, December 7, 2026)",
+  "fr": "Dossiers des permis de construction actifs de Toronto, par type de permis (données de la Ville, 7 décembre 2026)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "Small residential projects",
+    "fr": "Petits projets résidentiels"
+   },
+   "value": 41213
+  },
+  {
+   "label": {
+    "en": "Plumbing (PS)",
+    "fr": "Plomberie (PS)"
+   },
+   "value": 39214
+  },
+  {
+   "label": {
+    "en": "Mechanical (MS)",
+    "fr": "Mécanique (MS)"
+   },
+   "value": 33433
+  },
+  {
+   "label": {
+    "en": "Building additions and alterations",
+    "fr": "Agrandissements et transformations"
+   },
+   "value": 29988
+  },
+  {
+   "label": {
+    "en": "Drain and site service",
+    "fr": "Drains et viabilisation"
+   },
+   "value": 14299
+  },
+  {
+   "label": {
+    "en": "New houses",
+    "fr": "Maisons neuves"
+   },
+   "value": 10894
+  },
+  {
+   "label": {
+    "en": "Fire and security upgrade",
+    "fr": "Mise à niveau incendie et sécurité"
+   },
+   "value": 5805
+  },
+  {
+   "label": {
+    "en": "All other types",
+    "fr": "Tous les autres types"
+   },
+   "value": 10632
+  }
+ ]
+}

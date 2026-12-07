@@ -15,6 +15,25 @@ The dataset lists **applications**, including permits that were later issued, ca
 
 **PermitClassGroup** and **WorkClassGroup** are the City's grouped categories, useful for counting residential or commercial activity; **PermitClass** and **WorkClass** hold the detailed values. **LocationCount** and **LocationAddresses** matter for permits that cover more than one address, such as a multi-building project. The City asks that general enquiries about property records go to its property research service; the open dataset is a published extract, not a title search.
 
+## Permits issued from 2016 to 2025
+
+On December 7, 2026 the dataset held 505,179 records, applied for between June 22, 1999 and December 3, 2026. By the year of **IssuedDate**, the City issued 22,721 permits in 2025 and 19,974 in 2026 to December 3. The busiest year in the data was 2024, with 24,690. The permits issued in 2025 recorded 25,967 housing units in **HousingUnits**, 22,493 of them on permits for new construction (**WorkClassGroup** New).
+
+![Column chart of the building permits the City of Calgary issued each year from 2016 to 2025, from 14,909 in 2016 to a high of 24,690 in 2024 and 22,721 in 2025; the table below gives every figure.](/guide-charts/calgary-building-permits-map.en.svg)
+
+| Year issued | Permits |
+|---|---|
+| 2016 | 14,909 |
+| 2017 | 16,757 |
+| 2018 | 16,357 |
+| 2019 | 16,605 |
+| 2020 | 17,524 |
+| 2021 | 20,440 |
+| 2022 | 19,549 |
+| 2023 | 20,275 |
+| 2024 | 24,690 |
+| 2025 | 22,721 |
+
 ## Check dates and the official source
 
 The catalogue date on the dataset page describes when the City last changed the listing or the file. It is not the inspection date of any property. The [City of Calgary's dataset page](https://data.calgary.ca/d/c2es-76ed) describes the fields and links to the building permit process FAQ.

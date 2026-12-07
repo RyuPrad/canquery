@@ -28,6 +28,20 @@ and sitemap. The server renders the same Markdown for initial HTML and React.
    editions on mobile and without JavaScript, then publish through the normal PR
    and deployment process.
 
+## Charts
+
+A guide may show one chart drawn from its data. Write its figures and labels
+in `charts/<id>.json` (`kind` `bars`, up to 8 rows in the order given, or
+`columns`, up to 14; optional `format` `percent` with values from 0 to 1 and
+optional `unit`), each label and the `title` in English and French, then run
+`npm run blog:charts --prefix server`. It writes
+`client/public/guide-charts/<id>.en.svg` and `.fr.svg`, which carry the site's
+light and dark colours and one 3:2 shape; commit them with the data, since a
+test compares every SVG with what its data draws. Show each in its edition as
+`![Alternative text that states the figures](/guide-charts/<id>.<lang>.svg)`,
+followed by a table of every figure (a test checks it against the data; a row the chart folds into "All others" is the sum of the table's other rows), and date the figures in the text. Keep
+the raw figures and the queries that gave them in the round's evidence.
+
 Raw HTML is disabled. Links accept HTTPS/HTTP, same-origin paths, or fragment
 anchors. Images must use same-origin paths and meaningful alternative text.
 Keep article bodies independent of live catalogue availability. Update or

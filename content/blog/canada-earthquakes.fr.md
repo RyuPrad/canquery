@@ -1,4 +1,4 @@
-Vous voulez savoir à quelle fréquence la terre tremble près de chez vous, trouver les plus forts séismes enregistrés dans une province ou compter les événements par année. Ressources naturelles Canada (RNCan) publie en données ouvertes les séismes localisés par Séismes Canada. Son fichier CSV est une table en direct dans CanQuery : vous pouvez chercher, trier, filtrer et représenter plus de 100 000 événements dans votre navigateur.
+Vous voulez savoir à quelle fréquence la terre tremble près de chez vous, trouver les plus forts séismes enregistrés dans une province ou compter les événements par année. Ressources naturelles Canada (RNCan) publie en données ouvertes les séismes localisés par Séismes Canada. CanQuery garde son fichier CSV préparé sous forme de table : vous pouvez chercher, trier, filtrer et représenter plus de 100 000 événements dans votre navigateur.
 
 | En bref | |
 |---|---|
@@ -6,7 +6,7 @@ Vous voulez savoir à quelle fréquence la terre tremble près de chez vous, tro
 | Contenu | Une ligne par séisme localisé : heure, position, profondeur, magnitude et lieu le plus proche |
 | Période du CSV | Du 1er janvier 1985 au 31 décembre 2019 : 101 365 événements |
 | Territoire | Le Canada et les régions voisines, dont une partie de l’Alaska et de l’État de Washington |
-| Dans CanQuery | Une table en direct en français et en anglais, avec recherche, filtres, graphiques et export CSV jusqu’à 10 000 lignes |
+| Dans CanQuery | Une table en français et en anglais que CanQuery garde préparée, avec recherche, filtres, graphiques et export CSV jusqu’à 10 000 lignes |
 | Après 2019 | La recherche de Séismes Canada couvre les événements récents et actuels |
 
 Le jeu s’intitule **Tremblements de terre au Canada 2010-2019**, mais ses fichiers CSV contiennent toute l’archive depuis 1985 : les années 2010 représentent 44 561 des lignes.
@@ -32,6 +32,23 @@ Le jeu s’intitule **Tremblements de terre au Canada 2010-2019**, mais ses fich
 | **column_8** | Province, territoire ou État, parfois suivi d’une note comme `Felt` ou `Aftershock` |
 
 Des magnitudes de types différents ne sont pas strictement comparables : lisez le **type de magnitude** avant de classer des événements, et indiquez-le quand vous citez une valeur. Séismes Canada estime l’incertitude d’une magnitude à environ plus ou moins 0,3 unité. La plupart des lignes sont de petits événements : plus de quatre sur cinq ont une magnitude inférieure à 3.
+
+## L’archive par magnitude, et les événements depuis 2019
+
+Les 101 365 événements de l’archive vont du 1er janvier 1985 au 31 décembre 2019, et la copie sur le serveur de RNCan a été modifiée pour la dernière fois le 26 juillet 2024. La plupart sont faibles : 84 028 ont une magnitude inférieure à 3, et 48 une magnitude de 6 ou plus. Les chiffres ci-dessous réunissent les magnitudes de types différents (**type de magnitude**).
+
+![Graphique à barres des 101 365 séismes de l’archive de RNCan de 1985 à 2019 par magnitude : 48 100 sous 2, 35 928 de 2 à 2,9, 14 732 de 3 à 3,9, 2 231 de 4 à 4,9, 326 de 5 à 5,9 et 48 de 6 et plus.](/guide-charts/canada-earthquakes.fr.svg)
+
+| Magnitude | Événements |
+|---|---|
+| Moins de 2 | 48 100 |
+| 2 à 2,9 | 35 928 |
+| 3 à 3,9 | 14 732 |
+| 4 à 4,9 | 2 231 |
+| 5 à 5,9 | 326 |
+| 6 et plus | 48 |
+
+Pour les années qui suivent l’archive, le catalogue de Séismes Canada fait foi. Au 7 décembre 2026, son service d’événements recensait 6 533 événements pour 2025; 1 423 portent, avant le lieu, une étiquette comme Dynamitage, Événement minier ou Événement lié à l’industrie soupçonné. Le plus fort de l’année est un séisme de magnitude 7,0 (Mw) survenu le 6 décembre 2025 à 120 km à l’OSO de Haines Junction, au Yukon.
 
 ## Connaître les limites
 

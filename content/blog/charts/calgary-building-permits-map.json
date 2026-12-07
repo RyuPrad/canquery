@@ -1,0 +1,80 @@
+{
+ "id": "calgary-building-permits-map",
+ "kind": "columns",
+ "title": {
+  "en": "Building permits issued per year in Calgary, 2016 to 2025 (City of Calgary data, December 7, 2026)",
+  "fr": "Permis de construction délivrés par année à Calgary, de 2016 à 2025 (données de la Ville, 7 décembre 2026)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "2016",
+    "fr": "2016"
+   },
+   "value": 14909
+  },
+  {
+   "label": {
+    "en": "2017",
+    "fr": "2017"
+   },
+   "value": 16757
+  },
+  {
+   "label": {
+    "en": "2018",
+    "fr": "2018"
+   },
+   "value": 16357
+  },
+  {
+   "label": {
+    "en": "2019",
+    "fr": "2019"
+   },
+   "value": 16605
+  },
+  {
+   "label": {
+    "en": "2020",
+    "fr": "2020"
+   },
+   "value": 17524
+  },
+  {
+   "label": {
+    "en": "2021",
+    "fr": "2021"
+   },
+   "value": 20440
+  },
+  {
+   "label": {
+    "en": "2022",
+    "fr": "2022"
+   },
+   "value": 19549
+  },
+  {
+   "label": {
+    "en": "2023",
+    "fr": "2023"
+   },
+   "value": 20275
+  },
+  {
+   "label": {
+    "en": "2024",
+    "fr": "2024"
+   },
+   "value": 24690
+  },
+  {
+   "label": {
+    "en": "2025",
+    "fr": "2025"
+   },
+   "value": 22721
+  }
+ ]
+}

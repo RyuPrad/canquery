@@ -6,7 +6,7 @@ Vous voulez savoir dans lequel des 25 quartiers de Toronto se trouve une adresse
 | Quartiers | 25, en vigueur depuis le 1er décembre 2018 |
 | Champs du quartier | **WARD_NUMBER** et **AREA_NAME**, par exemple Toronto Centre, quartier 13 |
 | Champs du conseiller | **COUNCILLOR**, **PHONE_NUMBER**, **EMAIL_ADDRESS** et **URL_LINK** |
-| Enregistrement | **DATE_EFFECTIVE** 2025-04-16 sur chaque ligne : le conseil en poste avant l’élection du 26 octobre 2026 |
+| Enregistrement | Au 7 décembre 2026, les 25 lignes nommaient les conseillers en fonction depuis le 15 novembre 2026, même si **DATE_EFFECTIVE** indiquait encore 2025-04-16 sur chaque ligne |
 | Dans CanQuery | Une carte interactive et une table en direct de 25 lignes que vous pouvez chercher, trier et exporter en CSV |
 
 Les noms des champs et des quartiers sont ceux de la Ville, en anglais.
@@ -25,7 +25,7 @@ Près d’une limite, zoomez davantage avant de conclure. Si vous ne pouvez touj
 2. Cherchez le nom du quartier ou filtrez **WARD_NUMBER**, puis lisez **COUNCILLOR**, **PHONE_NUMBER** et **EMAIL_ADDRESS**.
 3. **URL_LINK** ouvre la page du conseiller sur toronto.ca, avec les adresses de ses bureaux, ses numéros de téléphone et son courriel.
 
-Lisez les champs du conseiller avec leur date. Chaque ligne porte **DATE_EFFECTIVE** 2025-04-16 : la table nomme donc les conseillers qui occupaient les sièges avant l’élection municipale du 26 octobre 2026. Le conseil élu ce jour-là entre en fonction le 15 novembre 2026, et le Bureau du greffier municipal met le jeu de données à jour à mesure que l’information devient disponible. Tant qu’une table plus récente n’est pas publiée, cherchez votre adresse sur la page [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) avant d’écrire à un conseiller.
+Ne vous fiez pas à **DATE_EFFECTIVE** pour dater les champs du conseiller. Au 7 décembre 2026, les 25 lignes de la table nommaient les mêmes conseillers que la page [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) de la Ville, le conseil élu le 26 octobre 2026 et en fonction depuis le 15 novembre 2026, alors que **DATE_EFFECTIVE** indiquait encore 2025-04-16 sur chaque ligne. Le Bureau du greffier municipal met le jeu de données à jour à mesure que l’information devient disponible; cherchez votre adresse sur la page Members of Council avant d’écrire à un conseiller.
 
 ## Télécharger les limites des quartiers
 

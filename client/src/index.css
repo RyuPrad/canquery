@@ -1224,6 +1224,8 @@ a.cq-card:hover,
 .cq-article ul { list-style: disc; padding-left: 1.5rem; }
 .cq-article li { padding-left: .3rem; margin-block: .8rem; }
 .cq-article img { max-width: 100%; height: auto; border-radius: .75rem; }
+/* A guide's chart (server/scripts/guide-charts.js) is a 3:2 SVG: its space is kept before it loads. */
+.cq-article img[src^="/guide-charts/"] { display: block; width: 100%; max-width: 35rem; aspect-ratio: 3 / 2; margin-block: 1.5rem; }
 .cq-article table { display: block; overflow-x: auto; border-collapse: collapse; margin-block: 1.5rem; line-height: 1.55; }
 /* Cells keep whole words (anywhere would let a narrow screen split a label mid-word). */
 .cq-article th, .cq-article td { border: 1px solid var(--color-base-300); padding: .55rem .8rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }

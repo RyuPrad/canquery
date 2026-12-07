@@ -14,6 +14,25 @@ Vous voulez savoir à quel quartier électoral (ward) de Calgary appartient une 
 2. Zoomez sur une adresse et sélectionnez le polygone qui la couvre. **ward_num** indique le quartier et **councillor** nomme son conseiller.
 3. Le nom du conseiller est celui que la Ville a inscrit lors de sa dernière mise à jour du jeu. Avant d’écrire à un conseiller, vérifiez le nom sur le site Web de la Ville.
 
+Au 7 décembre 2026, le jeu nommait les mêmes 14 conseillers que la [page du conseil](https://www.calgary.ca/council/citycouncil.html) de la Ville, le conseil élu le 20 octobre 2025. Ses lignes ont été mises à jour pour la dernière fois le 1er décembre 2026.
+
+| Quartier (**ward_num**) | Conseiller (**councillor**) |
+|---|---|
+| 1 | Kim Tyers |
+| 2 | Jennifer Wyness |
+| 3 | Andrew Yule |
+| 4 | Daniel James (DJ) Kelly |
+| 5 | Raj Dhaliwal |
+| 6 | John Pantazopoulos |
+| 7 | Myke Atkinson |
+| 8 | Nathaniel Schmidt |
+| 9 | Harrison M. Clark |
+| 10 | Andre Chabot |
+| 11 | Rob Ward |
+| 12 | Mike Jamieson |
+| 13 | Dan McLean |
+| 14 | Landon Johnston |
+
 ## Comparer les quartiers avec le recensement
 
 1. [Ouvrez le découpage de 2021 en vue tableau](/resources/socrata-calgary-open-data-resource-bxgr-t8xb). Il compte une ligne par quartier, désigné par **WardNumber**.
@@ -21,6 +40,27 @@ Vous voulez savoir à quel quartier électoral (ward) de Calgary appartient une 
 3. Tracez un graphique d’une colonne sur les 14 lignes, ou exportez le tableau en CSV pour le reprendre ailleurs.
 
 Le tableau compte 14 lignes et est préparé lors de la première ouverture. Les noms de colonnes restent en anglais, leur langue de publication.
+
+![Graphique à colonnes des résidents de chacun des 14 quartiers de Calgary dans le découpage de 2021, dont la date de dernière mise à jour est le 15 juin 2020 : de 81 482 dans le quartier 3 à 105 331 dans le quartier 11; le tableau ci-dessous donne tous les chiffres.](/guide-charts/calgary-ward-map.fr.svg)
+
+| Quartier (**WardNumber**) | Résidents (**SUM_RES_CNT**) |
+|---|---|
+| 1 | 89 254 |
+| 2 | 92 115 |
+| 3 | 81 482 |
+| 4 | 89 707 |
+| 5 | 95 717 |
+| 6 | 98 601 |
+| 7 | 84 399 |
+| 8 | 95 687 |
+| 9 | 88 049 |
+| 10 | 92 901 |
+| 11 | 105 331 |
+| 12 | 96 167 |
+| 13 | 91 235 |
+| 14 | 85 066 |
+
+La date de dernière mise à jour du découpage de 2021 est le 15 juin 2020, et sa description ne précise pas l’année du recensement. Ces totaux décrivent les limites de 2021, qui diffèrent des limites actuelles dans quelques quartiers (voir plus bas).
 
 ## Lire les champs
 

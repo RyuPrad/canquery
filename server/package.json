@@ -32,6 +32,7 @@
         "lint": "eslint .",
         "verify": "bash ../scripts/verify-release.sh",
         "blog:check": "node scripts/check-blog.js",
+        "blog:charts": "node scripts/guide-charts.js",
         "verify:integration": "bash ../scripts/verify-release.sh --integration",
         "verify:release": "bash ../scripts/verify-release.sh --full"
     },
