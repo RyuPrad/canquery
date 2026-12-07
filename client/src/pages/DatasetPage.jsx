@@ -72,8 +72,6 @@ function DatasetExplorer({ idOrName }) {
     consumeInitialData();
   }, []);
   const [dataset, setDataset] = useState(() => initial?.dataset.data ?? null);
-  // What's in this data: in the page's HTML on a direct visit, asked for otherwise.
-  const summary = useDataSummary('dataset', idOrName, initial ? initial.summary : undefined);
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState(null);
   const [notFound, setNotFound] = useState(false);
@@ -81,6 +79,8 @@ function DatasetExplorer({ idOrName }) {
   const [highlightId, setHighlightId] = useState(null);
   const navigate = useNavigate();
   const page = pageNumber(searchParams);
+  // What's in this data, on the first page: in the page's HTML on a direct visit, asked for otherwise.
+  const summary = useDataSummary('dataset', idOrName, initial ? initial.summary : undefined, { enabled: page === 1 });
   const handledHighlightRef = useRef(null);
   const openedRef = useRef(false);
   const filesHeadingRef = useRef(null);
@@ -373,7 +373,7 @@ function DatasetExplorer({ idOrName }) {
           <p className="whitespace-pre-wrap mt-3 break-words">{dataset.presentation.description[contentLang]}</p>
         </details>}
       <CatalogOverview presentation={dataset.presentation} language={contentLang} dataset />
-      <DataSummary summary={summary} dataset />
+      {page === 1 && <DataSummary summary={summary} dataset />}
 
       <div className="flex flex-wrap gap-1.5">
         {(contentLang === 'fr' ? dataset.keywords?.fr : dataset.keywords?.en)?.map(kw => (

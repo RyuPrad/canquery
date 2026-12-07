@@ -72,13 +72,18 @@ function instant(value) {
     return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
-// The first rows of the listed columns, matched by id, cells cut short.
-function previewOf(columns, fields, records) {
-    const shown = columns.slice(0, PREVIEW_COLUMNS);
-    const index = new Map((Array.isArray(fields) ? fields : []).map((field, position) => [field && String(field.id), position]));
-    if (!shown.length || !shown.every(column => index.has(column.id))) return null;
-    const rows = (Array.isArray(records) ? records : []).filter(Array.isArray).slice(0, PREVIEW_ROWS).map(record => shown.map(column => {
-        const value = record[index.get(column.id)];
+// The first rows of the listed columns, cells cut short. `ids` are the listed
+// columns' own ids; each cell is taken from that id's position among the
+// sample's fields, whatever else the sample holds.
+function previewOf(ids, fields, records) {
+    const shown = ids.slice(0, PREVIEW_COLUMNS);
+    const index = new Map();
+    (Array.isArray(fields) ? fields : []).forEach((field, position) => {
+        if (field && field.id !== null && field.id !== undefined && !index.has(String(field.id))) index.set(String(field.id), position);
+    });
+    if (!shown.length || !shown.every(id => index.has(id))) return null;
+    const rows = (Array.isArray(records) ? records : []).filter(Array.isArray).slice(0, PREVIEW_ROWS).map(record => shown.map(id => {
+        const value = record[index.get(id)];
         return value === null || value === undefined || value === '' ? null : cut(value, PREVIEW_CELL_CHARS);
     }));
     return rows.length ? rows : null;
@@ -98,7 +103,8 @@ function sampleTable(sample) {
     const origin = sample.origin === 'datastore' || sample.origin === 'prepared' ? sample.origin : null;
     const fields = sample.fields.filter(field => field && field.id !== null && field.id !== undefined && String(field.id) !== '');
     if (!origin || !fields.length) return null;
-    const columns = fields.slice(0, MAX_COLUMNS).map(field => listedColumn({ id: String(field.id), label: field.label, type: field.type }));
+    const listed = fields.slice(0, MAX_COLUMNS);
+    const columns = listed.map(field => listedColumn({ id: String(field.id), label: field.label, type: field.type }));
     const total = count(sample.columns_total);
     return {
         origin,
@@ -107,7 +113,7 @@ function sampleTable(sample) {
         columns_total: Math.max(total === null ? 0 : total, columns.length),
         columns,
         shape: null,
-        preview: previewOf(columns, fields.map(field => ({ id: String(field.id) })), sample.records),
+        preview: previewOf(listed.map(field => String(field.id)), sample.fields, sample.records),
         charts: null
     };
 }
@@ -150,8 +156,7 @@ function preparedTable({ columns, rowCount, preparedAt, sample = null, analyses 
         columns_total: recorded.length,
         columns: shown,
         shape: model && SHAPES.includes(model.shape) ? model.shape : null,
-        preview: sample && Array.isArray(sample.fields)
-            ? previewOf(shown.map((column, index) => ({ ...column, id: String(listed[index].id) })), sample.fields, sample.records) : null,
+        preview: sample && Array.isArray(sample.fields) ? previewOf(listed.map(column => String(column.id)), sample.fields, sample.records) : null,
         charts: charts.en || charts.fr ? charts : null
     };
 }
@@ -170,8 +175,8 @@ function dayOf(value) {
 /**
  * The time span the publisher states for its data ({ start, end }, end null
  * when none is stated), or null when the dates read as placeholders:
- * "0001-01-01", an end decades ahead ("2100-01-01" means no end) and the pair
- * 1900–2100, which states nothing.
+ * "0001-01-01", an end decades ahead ("2100-01-01" means no end) and
+ * "1900-01-01" without a real end, which states nothing.
  */
 function coverageOf(startValue, endValue, now = new Date()) {
     const start = dayOf(startValue);
@@ -180,10 +185,9 @@ function coverageOf(startValue, endValue, now = new Date()) {
     const startYear = Number(start.slice(0, 4));
     if (startYear < FIRST_YEAR || startYear > year + 1) return null;
     let end = dayOf(endValue);
-    if (end && Number(end.slice(0, 4)) > year + FUTURE_YEARS) {
-        if (start === '1900-01-01') return null;
-        end = null;
-    }
+    if (end && Number(end.slice(0, 4)) > year + FUTURE_YEARS) end = null;
+    // "1900-01-01" with no real end states nothing.
+    if (start === '1900-01-01' && !end) return null;
     if (end && end < start) return null;
     return { start, end };
 }
@@ -247,12 +251,13 @@ const TEXT = {
     'summary.from_file': 'From the file:',
     'summary.size_live': 'The publisher’s live table has {rows} and {columns}.',
     'summary.size_live_columns': 'The publisher’s live table has {columns}.',
+    'summary.size_live_read': 'When CanQuery read it on {date}, the publisher’s live table had {rows} and {columns}.',
+    'summary.size_live_columns_read': 'When CanQuery read it on {date}, the publisher’s live table had {columns}.',
     'summary.size_prepared': 'CanQuery’s prepared copy of this file has {rows} and {columns}.',
     'summary.rows_one': '{count} row',
     'summary.rows_other': '{count} rows',
     'summary.columns_one': '{count} column',
     'summary.columns_other': '{count} columns',
-    'summary.read_live': 'CanQuery read its first rows on {date}.',
     'summary.read_prepared': 'CanQuery prepared it on {date}.',
     'summary.coverage': 'The publisher says the data covers {period}.',
     'summary.period_range': '{start} to {end}',
@@ -303,6 +308,8 @@ const TEXT = {
     'summary.chart': 'A chart CanQuery drew from the whole table:',
     'summary.chart_value': 'Value',
     'summary.chart_records': 'Records',
+    'summary.chart_period': 'Period',
+    'summary.chart_group': 'Group',
     // The chart engine's words the summary reuses, as the Chart tab says them.
     'chart.readout_role': 'Read as',
     'chart.not_recorded': 'Not recorded',
@@ -391,13 +398,15 @@ function summarySentences(summary) {
     const table = summary && summary.table;
     if (table) {
         const columns = plural('summary.columns', table.columns_total);
+        const rows = table.rows === null ? null : plural('summary.rows', table.rows);
+        const date = table.read_at ? table.read_at.slice(0, 10) : null;
         if (table.origin === 'prepared') {
-            if (table.rows !== null) sentences.push(fill(t('summary.size_prepared'), { rows: plural('summary.rows', table.rows), columns }));
-        } else if (table.rows !== null) {
-            sentences.push(fill(t('summary.size_live'), { rows: plural('summary.rows', table.rows), columns }));
-        } else sentences.push(fill(t('summary.size_live_columns'), { columns }));
-        if (table.read_at) {
-            sentences.push(fill(t(table.origin === 'prepared' ? 'summary.read_prepared' : 'summary.read_live'), { date: table.read_at.slice(0, 10) }));
+            if (rows) sentences.push(fill(t('summary.size_prepared'), { rows, columns }));
+            if (date) sentences.push(fill(t('summary.read_prepared'), { date }));
+        } else {
+            // A live table changes: its size is what CanQuery read on that day.
+            const key = 'summary.size_live' + (rows ? '' : '_columns') + (date ? '_read' : '');
+            sentences.push(fill(t(key), { rows, columns, date }));
         }
         if (table.shape && known('summary.shape.' + table.shape)) sentences.push(t('summary.shape.' + table.shape));
     }
@@ -455,6 +464,11 @@ function chartSubtitle(chart) {
     return parts.join(' · ');
 }
 
+/** The heading of a chart table's first column: the axis's name, else what its rows are. */
+function chartAxisHeading(chart) {
+    return humanize(chart.x.label || '') || t(chart.x.type === 'time' ? 'summary.chart_period' : 'summary.chart_group');
+}
+
 // One point's row: its label and its value as the chart shows it.
 function chartPoint(point, chart) {
     const label = point.blank ? t('chart.not_recorded') : chart.x.type === 'time' ? fmtPeriod(point.start, chart.x.grain) : String(point.label);
@@ -474,5 +488,5 @@ function chartTableRows(chart) {
 module.exports = {
     SUMMARY_VERSION, MAX_COLUMNS, PREVIEW_ROWS, PREVIEW_COLUMNS, PREVIEW_CELL_CHARS, CHART_POINTS, SUMMARY_BYTES, COLUMN_TYPES, SHAPES, FREQUENCIES, TEXT,
     columnType, sampleTable, preparedTable, summaryChart, coverageOf, frequencyOf, buildSummary, temporalCoverage, variableMeasured,
-    summarySentences, columnsCaption, uniformType, typeText, roleText, chartTitle, chartSubtitle, chartPoint, chartTableRows, humanize, cut
+    summarySentences, columnsCaption, uniformType, typeText, roleText, chartTitle, chartSubtitle, chartPoint, chartTableRows, chartAxisHeading, humanize, cut
 };

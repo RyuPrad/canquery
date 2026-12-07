@@ -2,8 +2,8 @@ import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n.jsx';
 import { chartRecords, chartSubtitle, chartTitle } from './charts/chartText.js';
-import { fmtInt, fmtNum, humanize } from './charts/theme.js';
-import { columnsCaption, roleText, summaryChart, summarySentences, typeText, uniformType } from '../utils/dataSummary.js';
+import { fmtInt, fmtNum } from './charts/theme.js';
+import { chartAxisHeading, columnsCaption, roleText, summaryChart, summarySentences, typeText, uniformType } from '../utils/dataSummary.js';
 
 // One chart the engine drew from the whole prepared table, as a table of its
 // points with a bar for each: every point, as the server's HTML lists them.
@@ -26,7 +26,7 @@ function SummaryChart({ chart }) {
         <table className="table table-xs w-full max-w-2xl">
           <thead>
             <tr>
-              <th scope="col">{humanize(chart.x.label || '')}</th>
+              <th scope="col">{chartAxisHeading(chart, t)}</th>
               <th scope="col" className="text-right">{t(count ? 'summary.chart_records' : 'summary.chart_value')}</th>
               {bars && <td aria-hidden="true" className="w-1/2" />}
             </tr>

@@ -42,6 +42,10 @@ describe('what a summary says of a table', () => {
         // A file's sample says nothing of the whole table; nor does a sample without columns.
         expect(summary.sampleTable(liveSample({ origin: 'file' }))).toBeNull();
         expect(summary.sampleTable(liveSample({ fields: [] }))).toBeNull();
+        // A field the sample cannot name is left out, and the cells stay under their own columns.
+        const gappy = summary.sampleTable(liveSample({ fields: [{ id: '' }, { id: 'a', type: 'text' }, { id: 'b', type: 'int4' }], records: [['x', '1', '2']] }));
+        expect(gappy.columns.map(column => column.id)).toEqual(['a', 'b']);
+        expect(gappy.preview).toEqual([['1', '2']]);
         // The column count is never below the columns listed, and a bad total is no total.
         expect(summary.sampleTable(liveSample({ columns_total: 1, upstream_total: 'many' }))).toMatchObject({ columns_total: 3, rows: null });
     });
@@ -102,6 +106,8 @@ describe('what a summary says of a table', () => {
         expect(summary.coverageOf('2011-01-01', '2031-12-31', NOW)).toEqual({ start: '2011-01-01', end: '2031-12-31' });
         expect(summary.coverageOf('0001-01-01 00:00:00', null, NOW)).toBeNull();
         expect(summary.coverageOf('1900-01-01', '2100-01-01', NOW)).toBeNull();
+        expect(summary.coverageOf('1900-01-01', null, NOW)).toBeNull();
+        expect(summary.coverageOf('1900-01-01', '2010-12-31', NOW)).toEqual({ start: '1900-01-01', end: '2010-12-31' });
         expect(summary.coverageOf('2030-01-01', null, NOW)).toBeNull();
         expect(summary.coverageOf('2020-01-01', '2019-12-31', NOW)).toBeNull();
         expect(summary.coverageOf('2021-02-30', null, NOW)).toBeNull();
@@ -179,6 +185,10 @@ describe('the words of a summary', () => {
             time: { first: '2020-01-01', last: '2022-01-01', grain: 'year', missing: ['2021-01-01'] } };
         expect(summary.chartTableRows(gap)).toEqual([['2020', '1'], ['2021', null], ['2022', '3']]);
         expect(summary.chartTableRows(chart())).toEqual([['Ontario', '1,234'], ['Quebec', '987'], ['Not recorded', '3']]);
+        // An axis without a name is headed by what its rows are.
+        expect(summary.chartAxisHeading(chart())).toBe('Province name');
+        expect(summary.chartAxisHeading({ ...line, x: { type: 'time', wide: 'g1', label: null } })).toBe('Period');
+        expect(summary.chartAxisHeading(chart({ x: { type: 'category', label: '' } }))).toBe('Group');
     });
 });
 
@@ -189,7 +199,7 @@ describe('the section of a page\'s HTML', () => {
     test('says what the table holds, escaped, with its columns and types', () => {
         const html = renderDataSummary(built());
         expect(html.startsWith('<section data-cq-summary="datastore"><h2>What’s in this data</h2>')).toBe(true);
-        expect(html).toContain('<p>The publisher’s live table has 13,456 rows and 12 columns. CanQuery read its first rows on 2026-12-05. ' +
+        expect(html).toContain('<p>When CanQuery read it on 2026-12-05, the publisher’s live table had 13,456 rows and 12 columns. ' +
             'The publisher says the data covers 2011 to 2025. Update frequency stated by the publisher: yearly.</p>');
         expect(html).toContain('<caption>The first 3 of its 12 columns</caption>');
         expect(html).toContain('<tr><th scope="row">Street name</th><td>Text</td></tr>');
@@ -215,6 +225,15 @@ describe('the section of a page\'s HTML', () => {
         expect(html).toContain('<tr><th scope="row">Province</th><td>Text</td><td>Groups</td></tr>');
         expect(html).toContain('<figure data-cq-summary-chart="bars"><figcaption>A chart CanQuery drew from the whole table: <strong>Records by Province name</strong> · 3 groups</figcaption>');
         expect(html).toContain('<tr><th scope="row">&lt;b&gt;On&lt;/b&gt;</th><td>1,234</td></tr>');
+    });
+
+    test('never breaks a page: a summary it cannot render is left out', () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const broken = { ...built(), table: { ...built().table, charts: { en: { kind: 'bars', x: null, y: { agg: 'count' }, points: [] }, fr: null } } };
+        expect(renderDataSummary(broken)).toBe('');
+        expect(renderDataSummary(broken)).toBe('');
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
     });
 
     test('says only the publisher\'s span when that is all there is, and nothing for no summary', () => {

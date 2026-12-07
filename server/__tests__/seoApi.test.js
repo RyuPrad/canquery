@@ -1459,7 +1459,7 @@ describe('what is in the data, on resource and dataset pages', () => {
         const res = await request(spa).get('/resources/r1').set(navigate);
         expect(res.status).toBe(200);
         const html = section(res.text);
-        expect(html).toContain('<p>The publisher’s live table has 5,000 rows and 4 columns. CanQuery read its first rows on 2026-12-05. ' +
+        expect(html).toContain('<p>When CanQuery read it on 2026-12-05, the publisher’s live table had 5,000 rows and 4 columns. ' +
             'The publisher says the data covers 2011 to 2025. Update frequency stated by the publisher: yearly.</p>');
         expect(html).toContain('<tr><th scope="row">Street &lt;name&gt;</th><td>Text</td></tr>');
         expect(res.text.indexOf('data-cq-summary=')).toBeLessThan(res.text.indexOf('data-cq-sample='));

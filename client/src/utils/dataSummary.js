@@ -3,7 +3,7 @@
 // drawn and worded in the page's language. The server's HTML says the same
 // sentences in English with the same functions; a test keeps the two in step.
 import { isChart } from './chartContract.js';
-import { fmtInt } from '../components/charts/theme.js';
+import { fmtInt, humanize } from '../components/charts/theme.js';
 
 const SUMMARY_VERSION = 1;
 export const COLUMN_TYPES = ['text', 'number', 'date', 'datetime', 'time', 'boolean', 'other'];
@@ -54,12 +54,13 @@ export function summarySentences(summary, t, lang) {
   if (table) {
     const columns = plural(t, 'summary.columns', table.columns_total, lang);
     const rows = table.rows === null || table.rows === undefined ? null : plural(t, 'summary.rows', table.rows, lang);
+    const date = table.read_at ? table.read_at.slice(0, 10) : null;
     if (table.origin === 'prepared') {
       if (rows) sentences.push(fill(t('summary.size_prepared'), { rows, columns }));
-    } else if (rows) sentences.push(fill(t('summary.size_live'), { rows, columns }));
-    else sentences.push(fill(t('summary.size_live_columns'), { columns }));
-    if (table.read_at) {
-      sentences.push(fill(t(table.origin === 'prepared' ? 'summary.read_prepared' : 'summary.read_live'), { date: table.read_at.slice(0, 10) }));
+      if (date) sentences.push(fill(t('summary.read_prepared'), { date }));
+    } else {
+      // A live table changes: its size is what CanQuery read on that day.
+      sentences.push(fill(t('summary.size_live' + (rows ? '' : '_columns') + (date ? '_read' : '')), { rows, columns, date }));
     }
     const shape = table.shape ? known(t, 'summary.shape.' + table.shape) : null;
     if (shape) sentences.push(shape);
@@ -89,5 +90,17 @@ export function columnsCaption(table, t, lang) {
 export const typeText = (type, t) => t('summary.type.' + (COLUMN_TYPES.includes(type) ? type : 'unknown'));
 export const roleText = (role, t) => (role ? known(t, 'chart.role.' + role) : null);
 
-/** The chart for the page's language. */
-export const summaryChart = (table, lang) => (table && table.charts ? table.charts[lang] || table.charts.en || table.charts.fr || null : null);
+/**
+ * The chart for the page's language. An English page shows the English chart
+ * alone, as the server's HTML does; a French page the French one, else the
+ * English one worded in French.
+ */
+export function summaryChart(table, lang) {
+  const charts = table && table.charts;
+  if (!charts) return null;
+  return (lang === 'fr' ? charts.fr || charts.en : charts.en) || null;
+}
+
+/** The heading of a chart table's first column: the axis's name, else what its rows are. */
+export const chartAxisHeading = (chart, t) =>
+  humanize(chart.x.label || '') || t(chart.x.type === 'time' ? 'summary.chart_period' : 'summary.chart_group');

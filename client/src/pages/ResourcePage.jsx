@@ -161,7 +161,10 @@ function ResourceExplorer({ id, navigationKey }) {
     reload: onPrepared
   } = useResourceMetadata(id, { initial: initial?.resource ?? null });
   // What's in this data: in the page's HTML on a direct visit, asked for otherwise.
-  const summary = useDataSummary('resource', id, initial ? initial.summary : undefined);
+  // Its revision is the table the page shows, so a file prepared here gains its summary's table.
+  const summary = useDataSummary('resource', id, initial ? initial.summary : undefined, {
+    revision: resource ? resource.ingestion?.snapshot_id || 'none' : null
+  });
   // The homepage's "Recently viewed" rail (this browser only).
   const viewedId = resource?.id;
   useEffect(() => {

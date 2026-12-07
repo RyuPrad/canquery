@@ -39,18 +39,31 @@ function previewHtml(table) {
 function chartHtml(chart) {
     if (!chart) return '';
     const subtitle = words.chartSubtitle(chart);
-    const head = [words.cut(words.humanize(chart.x.label || ''), 120),
+    const head = [words.cut(words.chartAxisHeading(chart), 120),
         words.TEXT[chart.y.agg === 'count' ? 'summary.chart_records' : 'summary.chart_value']];
     const rows = words.chartTableRows(chart);
     return '<figure data-cq-summary-chart="' + esc(chart.kind) + '"><figcaption>' + esc(words.TEXT['summary.chart']) + ' <strong>' +
         esc(words.chartTitle(chart)) + '</strong>' + (subtitle ? ' · ' + esc(subtitle) : '') + '</figcaption>' + tableHtml('', head, rows) + '</figure>';
 }
 
+let renderWarned = false;
+
 /**
  * The section, or '' when the summary says nothing. `dataset` is set on a
  * dataset page: the section then names its file and shows its first rows.
+ * Never throws: a summary it cannot render leaves the page as it was.
  */
-function renderDataSummary(summary, { dataset = false } = {}) {
+function renderDataSummary(summary, options = {}) {
+    try {
+        return renderSection(summary, options);
+    } catch (err) {
+        if (!renderWarned) console.warn('Data summary not rendered:', err.message);
+        renderWarned = true;
+        return '';
+    }
+}
+
+function renderSection(summary, { dataset = false } = {}) {
     if (!summary) return '';
     const table = summary.table;
     const kind = table ? table.origin : 'record';

@@ -27,8 +27,10 @@ let sampleWarned = false;
  * resource is still at the version it was read from. ROW_SAMPLES_RENDER=false
  * hides every sample.
  */
+const samplesShown = () => process.env.ROW_SAMPLES_RENDER !== 'false';
+
 async function pageSample(row, initial, readSample = rowSampleQueries.getResourceRowSample) {
-    if (process.env.ROW_SAMPLES_RENDER === 'false') return null;
+    if (!samplesShown()) return null;
     const capability = classifyResource(row).capability;
     if (capability === 'ingested') {
         const data = initial && initial.page === 0 && initial.rows ? initial.rows.data : null;
@@ -37,6 +39,11 @@ async function pageSample(row, initial, readSample = rowSampleQueries.getResourc
     }
     const origin = SAMPLE_ORIGINS[capability];
     if (!origin || (origin === 'file' && String(row.format || '').toUpperCase() !== 'CSV')) return null;
+    return storedSample(row, origin, readSample);
+}
+
+// The sample stored for a resource, while the resource is still at the version it was read from.
+async function storedSample(row, origin, readSample) {
     let stored;
     try {
         stored = await withinBudget(readSample(row.id), SAMPLE_READ_MS);
@@ -51,6 +58,12 @@ async function pageSample(row, initial, readSample = rowSampleQueries.getResourc
     return { fields: stored.fields, records: stored.records, columns_total: stored.columns_total,
         upstream_total: stored.upstream_total == null ? null : Number(stored.upstream_total), origin, read_at: stored.sampled_at };
 }
+
+// A table part without its first rows: a resource page shows the table itself, and
+// ROW_SAMPLES_RENDER=false hides every sample.
+const withoutPreview = table => (table && table.preview ? { ...table, preview: null } : table);
+// Files the site can show as a table: a live one, a prepared copy, or one it prepares on demand.
+const TABULAR = new Set(['datastore', 'ingested', 'ingestable']);
 
 // The table part of a resource's summary: the background reading of a pinned
 // copy, else what its first rows and catalogue row say.
@@ -76,7 +89,7 @@ function resourceSummary(row, { sample = null, prepared = preparedSummaries } = 
     try {
         return buildSummary({
             resource: { id: row.id, title: titleOf(row) },
-            table: tableOf(row, sample, prepared),
+            table: withoutPreview(tableOf(row, sample, prepared)),
             coverage: coverageOf(row.dataset_coverage_start, row.dataset_coverage_end),
             frequency: frequencyOf(row.dataset_frequency)
         });
@@ -94,20 +107,22 @@ function resourceSummary(row, { sample = null, prepared = preparedSummaries } = 
  */
 async function datasetSummary(dataset, resources, { readSample = rowSampleQueries.getResourceRowSample, prepared = preparedSummaries } = {}) {
     try {
-        const tables = (Array.isArray(resources) ? resources : []).filter(isIndexableResource);
-        const target = tables[0] || null;
+        const files = Array.isArray(resources) ? resources : [];
+        const target = files.find(isIndexableResource) || null;
         let table = null;
-        if (target) {
-            const capability = classifyResource(target).capability;
-            if (capability === 'ingested') table = target.pinned ? prepared.peek(target) : null;
-            else if (capability === 'datastore') table = sampleTable(await pageSample(target, null, readSample));
-        }
+        if (target && target.ingest_status === 'ready' && target.pinned) table = prepared.peek(target);
+        // A live table: its stored sample, also while a visitor's prepared copy of it lasts. With samples
+        // hidden, a dataset page says no more of it than the table's own page does.
+        else if (target && target.datastore_active && samplesShown()) table = sampleTable(await storedSample(target, 'datastore', readSample));
+        if (table && !samplesShown()) table = withoutPreview(table);
+        // Its columns describe the dataset only when no other file of it is a table.
+        const tabular = files.filter(file => TABULAR.has(classifyResource(file).capability));
         return buildSummary({
             resource: target ? { id: target.id, title: titleOf(target, dataset) } : null,
             table,
             coverage: coverageOf(dataset.coverage_start, dataset.coverage_end),
             frequency: frequencyOf(dataset.frequency),
-            onlyTable: tables.length === 1
+            onlyTable: Boolean(target) && tabular.length === 1 && tabular[0] === target
         });
     } catch (err) {
         console.warn('Data summary skipped for ' + dataset.id + ': ' + err.message);
@@ -115,4 +130,4 @@ async function datasetSummary(dataset, resources, { readSample = rowSampleQuerie
     }
 }
 
-module.exports = { pageSample, resourceSummary, datasetSummary, SAMPLE_READ_MS };
+module.exports = { pageSample, resourceSummary, datasetSummary, samplesShown, SAMPLE_READ_MS };

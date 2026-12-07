@@ -41,6 +41,8 @@ describe('a resource page\'s summary', () => {
             table: { origin: 'datastore', rows: 5000, columns_total: 4, columns: [{ id: 'ward', label: 'Ward', type: 'number' }] },
             coverage: { start: '2011-01-01', end: '2025-12-31' }, frequency: 'P1Y', only_table: false
         });
+        // The page shows the table itself: its summary carries no first rows.
+        expect(summary.table.preview).toBeNull();
     });
 
     test('shows a pinned copy\'s background reading, else what its first page and catalogue row say', async () => {
@@ -78,7 +80,7 @@ describe('a dataset page\'s summary', () => {
 
     test('describes its first indexable table, in the page\'s order, and says when it is the only one', async () => {
         rowSampleQueries.getResourceRowSample.mockResolvedValue(stored({ ...live, id: 'r2' }));
-        const resources = [{ ...base, id: 'r0' }, { ...live, id: 'r2' }];
+        const resources = [{ ...base, id: 'r0', format: 'PDF', url: 'https://example.test/a.pdf' }, { ...live, id: 'r2' }];
         const summary = await dataSummaries.datasetSummary(dataset, resources);
         expect(rowSampleQueries.getResourceRowSample).toHaveBeenCalledWith('r2');
         expect(summary).toMatchObject({ resource: { id: 'r2', title: { en: 'Permits (CSV)' } }, table: { origin: 'datastore', rows: 5000 },
@@ -95,6 +97,35 @@ describe('a dataset page\'s summary', () => {
         expect(rowSampleQueries.getResourceRowSample).not.toHaveBeenCalled();
         // Not read yet: the span alone.
         expect(await dataSummaries.datasetSummary(dataset, [copy])).toMatchObject({ table: null, resource: null, coverage: { start: '2011-01-01' } });
+    });
+
+    test('names the table\'s columns as the dataset\'s only when no other file of it is a table', async () => {
+        rowSampleQueries.getResourceRowSample.mockResolvedValue(stored({ ...live, id: 'r2' }));
+        const withPdf = await dataSummaries.datasetSummary(dataset, [{ ...live, id: 'r2' }, { ...base, id: 'r0', format: 'PDF', url: 'https://example.test/a.pdf' }]);
+        expect(withPdf.only_table).toBe(true);
+        // A CSV file that CanQuery would prepare on demand is a table too.
+        const withCsv = await dataSummaries.datasetSummary(dataset, [{ ...live, id: 'r2' }, { ...base, id: 'r4' }]);
+        expect(withCsv.only_table).toBe(false);
+    });
+
+    test('reads a live table\'s stored sample also while a visitor\'s prepared copy of it lasts', async () => {
+        const visited = { ...live, ingest_status: 'ready', table_name: 'r_x', ingested_at: '2026-12-01T00:00:00Z', pinned: false };
+        rowSampleQueries.getResourceRowSample.mockResolvedValue(stored(visited));
+        const summary = await dataSummaries.datasetSummary(dataset, [visited]);
+        expect(summary.table).toMatchObject({ origin: 'datastore', rows: 5000 });
+    });
+
+    test('says nothing a stored sample holds when samples are hidden', async () => {
+        process.env.ROW_SAMPLES_RENDER = 'false';
+        try {
+            rowSampleQueries.getResourceRowSample.mockResolvedValue(stored({ ...live, id: 'r2' }));
+            expect(await dataSummaries.datasetSummary(dataset, [{ ...live, id: 'r2' }])).toMatchObject({ table: null, coverage: { start: '2011-01-01' } });
+            expect(rowSampleQueries.getResourceRowSample).not.toHaveBeenCalled();
+            const peek = { peek: () => ({ origin: 'prepared', rows: 120, columns_total: 1, columns: [], shape: 'records', preview: [['x']], charts: null }) };
+            expect((await dataSummaries.datasetSummary(dataset, [copy], { prepared: peek })).table.preview).toBeNull();
+        } finally {
+            delete process.env.ROW_SAMPLES_RENDER;
+        }
     });
 
     test('skips a stale or failing sample, and says nothing without a table or a span', async () => {
@@ -124,7 +155,7 @@ describe('the background reading of pinned copies', () => {
     test('reads each copy in both languages with its first rows, and pages show it for that snapshot only', async () => {
         const d = deps();
         expect(await prepared.refreshPreparedSummaries({ deps: d })).toEqual({ read: 1, failed: 0, held: 1 });
-        expect(d.analyze.mock.calls).toEqual([['r1', 'en'], ['r1', 'fr']]);
+        expect(d.analyze.mock.calls.map(call => call.slice(0, 2))).toEqual([['r1', 'en'], ['r1', 'fr']]);
         expect(d.queryRows).toHaveBeenCalledWith(copy, expect.stringMatching(/^cqs1_/));
         expect(prepared.peek(copy)).toMatchObject({ origin: 'prepared', rows: 120, shape: 'records',
             columns: [{ id: 'province', label: 'Province', role: 'category' }, { id: 'amount', role: 'measure' }],
@@ -133,23 +164,55 @@ describe('the background reading of pinned copies', () => {
         expect(prepared.peek({ ...copy, id: 'r9' })).toBeNull();
     });
 
-    test('reads a copy again only when it changed or a day has nearly passed, and forgets copies no longer pinned', async () => {
+    test('reads a copy again only when its snapshot changes, and forgets copies no longer pinned', async () => {
         let now = 1e12;
         const d = deps({ now: () => now });
         await prepared.refreshPreparedSummaries({ deps: d });
         await prepared.refreshPreparedSummaries({ deps: d });
         expect(d.analyze).toHaveBeenCalledTimes(2);
-        now += prepared.REFRESH_MS;
+        // A snapshot's reading never changes.
+        now += 10 * 24 * 60 * 60 * 1000;
         await prepared.refreshPreparedSummaries({ deps: d });
-        expect(d.analyze).toHaveBeenCalledTimes(4);
+        expect(d.analyze).toHaveBeenCalledTimes(2);
         d.listPinnedCopies.mockResolvedValue([{ resource_id: 'r1', ingested_at: '2026-10-01T00:00:00Z' }]);
         d.getResourceById.mockResolvedValue({ ...copy, ingested_at: '2026-10-01T00:00:00Z' });
         await prepared.refreshPreparedSummaries({ deps: d });
-        expect(d.analyze).toHaveBeenCalledTimes(6);
+        expect(d.analyze).toHaveBeenCalledTimes(4);
         expect(prepared.peek({ ...copy, ingested_at: '2026-10-01T00:00:00Z' })).not.toBeNull();
         d.listPinnedCopies.mockResolvedValue([]);
         expect(await prepared.refreshPreparedSummaries({ deps: d })).toEqual({ read: 0, failed: 0, held: 0 });
         expect(prepared.peek({ ...copy, ingested_at: '2026-10-01T00:00:00Z' })).toBeNull();
+    });
+
+    test('tries a reading that missed a part again later, waiting longer each time, until it is whole', async () => {
+        let now = 1e12;
+        const d = deps({ now: () => now, analyze: jest.fn().mockRejectedValue(Object.assign(new Error('busy'), { publicCode: 'CHARTS_BUSY' })) });
+        const pass = () => prepared.refreshPreparedSummaries({ deps: d });
+        await pass();
+        expect(d.analyze).toHaveBeenCalledTimes(2);
+        expect(prepared.peek(copy)).toMatchObject({ shape: null, charts: null });
+        now += prepared.RETRY_MS - 1;
+        await pass();
+        expect(d.analyze).toHaveBeenCalledTimes(2);
+        now += 1;
+        await pass();
+        expect(d.analyze).toHaveBeenCalledTimes(4);
+        // Four times longer after a second miss.
+        now += prepared.RETRY_MS;
+        await pass();
+        expect(d.analyze).toHaveBeenCalledTimes(4);
+        now += 3 * prepared.RETRY_MS;
+        await pass();
+        expect(d.analyze).toHaveBeenCalledTimes(6);
+        // Once whole, it stays.
+        d.analyze.mockResolvedValue({ analysis, preparedAt: '2026-09-01T00:00:00.000Z' });
+        now += 16 * prepared.RETRY_MS;
+        await pass();
+        expect(d.analyze).toHaveBeenCalledTimes(8);
+        expect(prepared.peek(copy).shape).toBe('records');
+        now += 100 * prepared.RETRY_MS;
+        await pass();
+        expect(d.analyze).toHaveBeenCalledTimes(8);
     });
 
     test('describes a copy the engine cannot read without its reading, and drops a reading of an older snapshot', async () => {
@@ -160,6 +223,13 @@ describe('the background reading of pinned copies', () => {
         const older = deps({ analyze: jest.fn().mockResolvedValue({ analysis, preparedAt: '2026-08-01T00:00:00.000Z' }) });
         await prepared.refreshPreparedSummaries({ deps: older });
         expect(prepared.peek(copy)).toMatchObject({ shape: null, charts: null });
+        // The table replaced between the two readings: the English one, of the older snapshot, is left out.
+        prepared.clear();
+        const french = { ...analysis, charts: [{ ...analysis.charts[0], id: 'c-fr' }] };
+        const mixed = deps({ analyze: jest.fn(async (_id, lang) => (lang === 'en' ? { analysis, preparedAt: '2026-08-01T00:00:00.000Z' }
+            : { analysis: french, preparedAt: '2026-09-01T00:00:00.000Z' })) });
+        await prepared.refreshPreparedSummaries({ deps: mixed });
+        expect(prepared.peek(copy).charts).toEqual({ en: null, fr: expect.objectContaining({ id: 'c-fr' }) });
     });
 
     test('keeps going past a copy that fails, stops between copies when asked, and paces itself', async () => {
@@ -170,9 +240,35 @@ describe('the background reading of pinned copies', () => {
         expect(await prepared.refreshPreparedSummaries({ deps: d })).toEqual({ read: 1, failed: 1, held: 1 });
         expect(d.warn).toHaveBeenCalledWith('[prepared-summaries] 1 of 2 copies could not be read');
         expect(d.pause).toHaveBeenCalledTimes(2);
+        expect(d.pause.mock.calls[0][0]).toBe(prepared.PACE_MS);
+        // Stopped during a copy's first reading: no second reading, no first rows, no more copies.
         prepared.clear();
-        let calls = 0;
-        expect(await prepared.refreshPreparedSummaries({ deps: d, stopped: () => calls++ > 0 })).toMatchObject({ read: 0, failed: 1 });
+        const controller = new AbortController();
+        const stopping = deps({ analyze: jest.fn(async () => { controller.abort(); return null; }),
+            listPinnedCopies: jest.fn().mockResolvedValue([{ resource_id: 'r1', ingested_at: copy.ingested_at }, { resource_id: 'r2', ingested_at: copy.ingested_at }]) });
+        expect(await prepared.refreshPreparedSummaries({ deps: stopping, signal: controller.signal })).toEqual({ read: 0, failed: 0, held: 0 });
+        expect(stopping.analyze).toHaveBeenCalledTimes(1);
+        expect(stopping.getResourceById).not.toHaveBeenCalled();
+    });
+
+    test('waits between copies no longer than it is let', async () => {
+        const controller = new AbortController();
+        const waited = prepared.pause(60 * 60 * 1000, controller.signal);
+        controller.abort();
+        await expect(waited).resolves.toBeUndefined();
+        await expect(prepared.pause(60 * 60 * 1000, controller.signal)).resolves.toBeUndefined();
+    });
+
+    test('reads no first rows when samples are hidden', async () => {
+        process.env.ROW_SAMPLES_RENDER = 'false';
+        try {
+            const d = deps();
+            await prepared.refreshPreparedSummaries({ deps: d });
+            expect(d.queryRows).not.toHaveBeenCalled();
+            expect(prepared.peek(copy)).toMatchObject({ shape: 'records', preview: null });
+        } finally {
+            delete process.env.ROW_SAMPLES_RENDER;
+        }
     });
 
     test('reads the first rows without renewing the copy or counting a visit', async () => {
@@ -183,7 +279,7 @@ describe('the background reading of pinned copies', () => {
         await prepared.refreshPreparedSummaries({ deps: { pause: async () => {} } });
         expect(queryService.queryResource).toHaveBeenCalledWith('r1', { limit: 10, offset: 0, snapshot: expect.stringMatching(/^cqs1_/) },
             { initial: copy, touch: false, log: false });
-        expect(analyzeCandidate).toHaveBeenCalledWith({ resource_id: 'r1' }, 'en');
+        expect(analyzeCandidate).toHaveBeenCalledWith({ resource_id: 'r1' }, 'en', { signal: undefined });
     });
 
     test('starts after a delay, runs one pass at a time and stops', async () => {

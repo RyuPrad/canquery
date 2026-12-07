@@ -43,6 +43,7 @@ import * as rowPageCache from '../utils/rowPageCache.js';
 import { clearResourceHints, rememberResource } from '../utils/resourceHints.js';
 import { markEngaged } from '../utils/engagement.js';
 import { allowQuery } from '../utils/queryGate.js';
+import { clearDataSummaries } from '../hooks/useDataSummary.js';
 
 // These visits have a person on the page; ResourcePage.engagement.test.jsx has none.
 markEngaged();
@@ -93,6 +94,7 @@ function ResourceHistoryNavigation() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearDataSummaries();
   allowQuery.mockImplementation(() => true);
   localStorage.clear();
   rowPageCache.clear();
@@ -1308,6 +1310,8 @@ describe('ResourcePage summary', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'What’s in this data' })).not.toBeInTheDocument();
     expect(fetchResourceSummary).not.toHaveBeenCalled();
     unmount();
+    // Another tab: nothing read yet, so the page asks.
+    clearDataSummaries();
     fetchResourceSummary.mockResolvedValueOnce(summary);
     renderAt();
     expect(await screen.findByRole('heading', { level: 2, name: 'What’s in this data' })).toBeInTheDocument();

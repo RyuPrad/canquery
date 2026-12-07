@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { STRINGS } from '../i18n.jsx';
 import fixtures from './dataSummary.fixtures.json';
-import { columnsCaption, isDataSummary, periodText, roleText, summaryChart, summarySentences, typeText, uniformType } from './dataSummary.js';
+import { chartAxisHeading, columnsCaption, isDataSummary, periodText, roleText, summaryChart, summarySentences, typeText, uniformType } from './dataSummary.js';
 
 const translate = (lang) => (key) => (Object.prototype.hasOwnProperty.call(STRINGS[lang], key) ? STRINGS[lang][key] : key);
 const en = translate('en');
@@ -16,8 +16,7 @@ describe('the words of a summary', () => {
   test('says the same in French, with French numbers', () => {
     const [live, , copy, year, open] = fixtures.map((fixture) => fixture.summary);
     expect(summarySentences(live, fr, 'fr')).toEqual([
-      'La table en direct de l’éditeur compte ' + group(13456) + ' lignes et 12 colonnes.',
-      'CanQuery en a lu les premières lignes le 2026-12-05.',
+      'Quand CanQuery l’a lue le 2026-12-05, la table en direct de l’éditeur comptait ' + group(13456) + ' lignes et 12 colonnes.',
       'Selon l’éditeur, les données couvrent la période de 2011 à 2025.',
       'Fréquence de mise à jour indiquée par l’éditeur : annuelle.',
     ]);
@@ -36,16 +35,22 @@ describe('the words of a summary', () => {
     expect(columnsCaption({ ...table, columns_total: 2 }, fr, 'fr')).toBe('Ses colonnes');
     expect([typeText('datetime', en), typeText(null, fr), typeText('weird', en)]).toEqual(['Date and time', 'Non enregistré', 'Not recorded']);
     expect([roleText('measure', fr), roleText('mystery', en), roleText(null, en)]).toEqual(['Nombres', null, null]);
+    // A French page shows the French chart, else the English one worded in French; an English page only
+    // the English chart, as the server's HTML does.
     expect(summaryChart(table, 'fr')).toEqual({ id: 'en' });
     expect(summaryChart({ ...table, charts: { en: { id: 'en' }, fr: { id: 'fr' } } }, 'fr')).toEqual({ id: 'fr' });
+    expect(summaryChart({ charts: { en: null, fr: { id: 'fr' } } }, 'en')).toBeNull();
     expect(summaryChart({ charts: null }, 'en')).toBeNull();
+    expect(chartAxisHeading({ x: { type: 'time', label: null } }, fr)).toBe('Période');
+    expect(chartAxisHeading({ x: { type: 'category', label: 'ward_name' } }, en)).toBe('Ward name');
   });
 
   test('names a type once when every listed column has it, as the server does', () => {
     const table = { columns: [{ id: 'a', type: 'text' }, { id: 'b', type: 'text' }], columns_total: 30 };
     expect(uniformType(table)).toBe('text');
     expect(columnsCaption(table, en, 'en')).toBe('The first 2 of its 30 columns, all recorded as text');
-    expect(columnsCaption({ ...table, columns_total: 2 }, fr, 'fr')).toBe('Ses colonnes, toutes enregistrées comme texte');
+    expect(columnsCaption({ ...table, columns_total: 2 }, fr, 'fr')).toBe('Ses colonnes, toutes de type texte');
+    expect(columnsCaption({ columns: [{ type: 'boolean' }], columns_total: 1 }, fr, 'fr')).toBe('Ses colonnes, toutes de type booléen');
     expect(uniformType({ columns: [{ type: 'text' }, { type: 'date' }] })).toBeNull();
     expect(uniformType({ columns: [{ type: null }] })).toBeNull();
   });

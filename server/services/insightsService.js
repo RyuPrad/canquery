@@ -65,8 +65,9 @@ const COLD = Symbol('cold');
 // The work belongs to no visitor. A request that happens to start it (a cold
 // cache) must not cut it short with its own deadline or departure, so no
 // abort signal is passed: otherwise the shortened result would be cached for
-// everyone.
-async function analyzeCandidate(candidate, lang) {
+// everyone. A background reader of its own may pass `signal` to stop waiting
+// and reading when the API shuts down (services/preparedSummaries.js).
+async function analyzeCandidate(candidate, lang, { signal = null } = {}) {
     const options = { lang, limit: ANALYSIS_LIMIT };
     // A table replaced or evicted between the first look and the lock needs a
     // scan after all: then the lock is let go, a slot taken, and the lock taken again.
@@ -74,7 +75,7 @@ async function analyzeCandidate(candidate, lang) {
         const first = await getResourceById(candidate.resource_id);
         if (!first || first.ingest_status !== 'ready' || !first.table_name) return null;
         const permit = attempt === 0 && chartEngine.isWarm(chartEngine.describeTable(first), options)
-            ? null : await chartEngine.acquireSlot({ waitMs: WARM_WAIT_MS, signal: null });
+            ? null : await chartEngine.acquireSlot({ waitMs: WARM_WAIT_MS, signal });
         try {
             const read = await withSnapshot(candidate.resource_id, async () => {
                 // The table may have been replaced or evicted since: read it again under the lock.
@@ -85,9 +86,9 @@ async function analyzeCandidate(candidate, lang) {
                 const table = chartEngine.describeTable(current);
                 if (!permit && !chartEngine.isWarm(table, options)) return COLD;
                 const analysis = await chartEngine.analyzeSnapshot(table,
-                    { ...options, permit: permit || undefined, waitMs: WARM_WAIT_MS, signal: null });
+                    { ...options, permit: permit || undefined, waitMs: WARM_WAIT_MS, signal });
                 return { analysis, preparedAt };
-            });
+            }, undefined, { signal: signal || undefined });
             if (read !== COLD) return read;
         } finally {
             if (permit) permit();
