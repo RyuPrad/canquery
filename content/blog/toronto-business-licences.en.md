@@ -6,7 +6,7 @@ The dataset covers business categories such as eating establishments, holistic c
 |---|---|
 | Publisher | City of Toronto, Municipal Licensing & Standards (ML&S) |
 | What it lists | Business licences and permits by category; licences for individuals such as taxicab drivers are not included |
-| Size | About 160,000 records |
+| Size | 160,378 records on December 7, 2026, 37,521 of them without a **Cancel Date** |
 | Search by | **Operating Name**, **Client Name**, street, **Category**, **Licence No.**, **Ward** |
 | Still active? | A record with a **Cancel Date** is no longer an active licence |
 | On CanQuery | A live table refreshed from the City's DataStore, with CSV export of up to 10,000 rows |
@@ -26,6 +26,25 @@ For an exact match on a category, enter `=EATING ESTABLISHMENT` in the **Categor
 The table lists licence and permit records, not a judgement about a business. A matching row shows that the City issued a licence of that category on the **Issued** date to the **Client Name** operating under the **Operating Name** at the recorded address. Check **Last Record Update** to see when the City last touched the record, and remember that the publisher's catalogue date describes the listing, not the day a business was inspected.
 
 An empty search does not prove that a business is unlicensed. The business may operate under a different legal name, the licence may belong to a category this dataset does not include, or the spelling may differ from the City's record. Try the street address, a shorter name or the licence number printed on the business's certificate before drawing a conclusion.
+
+## Licences without a cancel date
+
+On December 7, 2026 the table held 160,378 records. 37,521 had no **Cancel Date**, spread over 72 categories, and the City had last updated a record on December 5, 2026. Eating or drinking establishments and take-out or retail food establishments account for 14,403 of them.
+
+![Bar chart of the Toronto business licence records without a Cancel Date by category on December 7, 2026: eating or drinking establishments 7,930, take-out or retail food establishments 6,473 and taxicab owners 4,198 lead, and the 65 other categories hold 9,871; the table below gives every figure.](/guide-charts/toronto-business-licences.en.svg)
+
+| Category (as the City records it) | Records without a Cancel Date |
+|---|---|
+| EATING OR DRINKING ESTABLISHMENT | 7,930 |
+| TAKE-OUT OR RETAIL FOOD ESTABLISHMENT | 6,473 |
+| TAXICAB OWNER | 4,198 |
+| PERSONAL SERVICES SETTINGS | 3,619 |
+| PUBLIC GARAGE | 2,984 |
+| BUILDING RENOVATOR | 1,427 |
+| COMMERCIAL PARKING LOT | 1,019 |
+| The other 65 categories | 9,871 |
+
+To list one category, filter **Category** with its exact value, such as `=BUILDING RENOVATOR`; records in the result that have a **Cancel Date** are no longer active.
 
 ## Follow the official source
 

@@ -1,0 +1,108 @@
+{
+ "id": "calgary-ward-map",
+ "kind": "columns",
+ "title": {
+  "en": "Residents per ward in Calgary’s 2021 ward boundary set (census totals as the City published them in June 2020)",
+  "fr": "Résidents par quartier dans les limites de 2021 de Calgary (totaux du recensement publiés par la Ville en juin 2020)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "1",
+    "fr": "1"
+   },
+   "value": 89254
+  },
+  {
+   "label": {
+    "en": "2",
+    "fr": "2"
+   },
+   "value": 92115
+  },
+  {
+   "label": {
+    "en": "3",
+    "fr": "3"
+   },
+   "value": 81482
+  },
+  {
+   "label": {
+    "en": "4",
+    "fr": "4"
+   },
+   "value": 89707
+  },
+  {
+   "label": {
+    "en": "5",
+    "fr": "5"
+   },
+   "value": 95717
+  },
+  {
+   "label": {
+    "en": "6",
+    "fr": "6"
+   },
+   "value": 98601
+  },
+  {
+   "label": {
+    "en": "7",
+    "fr": "7"
+   },
+   "value": 84399
+  },
+  {
+   "label": {
+    "en": "8",
+    "fr": "8"
+   },
+   "value": 95687
+  },
+  {
+   "label": {
+    "en": "9",
+    "fr": "9"
+   },
+   "value": 88049
+  },
+  {
+   "label": {
+    "en": "10",
+    "fr": "10"
+   },
+   "value": 92901
+  },
+  {
+   "label": {
+    "en": "11",
+    "fr": "11"
+   },
+   "value": 105331
+  },
+  {
+   "label": {
+    "en": "12",
+    "fr": "12"
+   },
+   "value": 96167
+  },
+  {
+   "label": {
+    "en": "13",
+    "fr": "13"
+   },
+   "value": 91235
+  },
+  {
+   "label": {
+    "en": "14",
+    "fr": "14"
+   },
+   "value": 85066
+  }
+ ]
+}

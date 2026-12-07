@@ -4,7 +4,7 @@ Vous avez besoin de données d’altitude ou de terrain pour une partie de la Co
 |---|---|
 | Portail provincial | LidarBC, géré par GeoBC |
 | Produits | Nuages de points (LAZ), modèles numériques d’élévation (GeoTIFF à 1 m et 10 m), modèles de surface, modèles de hauteur du couvert et mesures des arbres |
-| Couverture provinciale | 211 974 km² offerts sur le portail selon le bulletin de LidarBC de septembre 2026; de nouvelles données s’ajoutent chaque mois |
+| Couverture provinciale | 211 974 km² offerts sur le portail selon le bulletin de LidarBC du 1er septembre 2026, toujours le plus récent le 7 décembre 2026; de nouvelles données s’ajoutent chaque mois |
 | Nuages de points fédéraux | Série CanÉlévation de RNCan, en fichiers LAZ ou COPC (Cloud Optimized Point Cloud) |
 | Exemple municipal | Le relevé 2020 d’Abbotsford : 541 tuiles, chacune avec son fichier LAS |
 | Licence | Licence du gouvernement ouvert de la Colombie-Britannique (LidarBC) et du Canada (RNCan), sans frais |
@@ -20,12 +20,26 @@ Le portail LidarBC et le relevé d’Abbotsford sont publiés en anglais seuleme
 
 LidarBC offre les nuages de points en fichiers LAZ compressés et les modèles numériques d’élévation (MNE) en GeoTIFF à 1 m ou à 10 m. Sa liste de produits comprend aussi des modèles numériques de surface, des modèles de hauteur du couvert, des mesures de la structure des arbres et du couvert et une base de données d’arbres individuels.
 
+## Ce que la province a acquis et publié
+
+Le bulletin mensuel de LidarBC était toujours celui du 1er septembre 2026 lorsque CanQuery l’a consulté le 7 décembre 2026. Il fait état de 485 907 km² de lidar acquis dans la province, de 247 454 km² produits et de 211 974 km² offerts sur le portail, la plus récente mise à jour des publications datant du 14 juillet 2026; les publications récentes portent surtout sur le Nord-Est. Téléchargez le [dernier bulletin](https://nrs.objectstore.gov.bc.ca/gdwuts/monthly_bulletin/lidarbc_monthly_bulletin.pdf) (en anglais) pour les chiffres à jour et sa carte des acquisitions.
+
+![Graphique à barres du programme lidar de la Colombie-Britannique selon le bulletin mensuel de LidarBC du 1er septembre 2026 : 485 907 km² acquis, 247 454 km² produits et 211 974 km² offerts sur LidarBC.](/guide-charts/bc-lidar-data.fr.svg)
+
+| Étape | Superficie |
+|---|---|
+| Acquise | 485 907 km² |
+| Produite | 247 454 km² |
+| Offerte sur LidarBC | 211 974 km² |
+
+Les trois chiffres sont des étapes du même travail : une partie de la superficie acquise a été produite, et une partie de celle-ci peut être téléchargée.
+
 ## Obtenir les nuages de points fédéraux
 
 La série [Nuages de points lidar – Série CanÉlévation](/datasets/7069387e-9986-4297-9f55-0288e9676947) de RNCan réunit des nuages de points de projets lidar aéroportés menés par RNCan ou ses partenaires partout au Canada, en format LAZ compressé ou COPC, avec des coordonnées UTM NAD83(SCRS) et des hauteurs CGVD2013.
 
-1. Ouvrez le [répertoire de téléchargement des nuages de points](/resources/ff1b0125-7330-4350-91de-c00df926cd51) pour parcourir les projets et les tuiles, ou utilisez les index des tuiles et des projets du jeu de données pour trouver les fichiers de votre secteur.
-2. Pour de nombreux fichiers, les [instructions de téléchargement](/resources/9bc9aa40-7427-4504-b946-9f353b7c2ce5) décrivent un téléchargement en bloc avec l’outil en ligne de commande d’AWS, à partir de `aws s3 ls --no-sign-request s3://canelevation-lidar-point-clouds/pointclouds_nuagespoints/`.
+1. Ouvrez le [répertoire de téléchargement des nuages de points](/resources/247a8f32-5928-4b54-af4c-4e8637fc3311) pour parcourir les projets et les tuiles, ou utilisez les index des tuiles et des projets du jeu de données pour trouver les fichiers de votre secteur.
+2. Pour de nombreux fichiers, les [instructions de téléchargement](/resources/1835a254-3a9f-434f-b45a-6d0b6733270e) décrivent un téléchargement en bloc avec l’outil en ligne de commande d’AWS, à partir de `aws s3 ls --no-sign-request s3://canelevation-lidar-point-clouds/pointclouds_nuagespoints/`.
 
 RNCan diffuse chaque projet séparément : des projets qui couvrent un même secteur peuvent donc se chevaucher. Il indique une précision verticale généralement comprise entre 5 et 10 cm.
 

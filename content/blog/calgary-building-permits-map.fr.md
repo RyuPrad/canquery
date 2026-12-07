@@ -15,6 +15,25 @@ Le jeu recense des **demandes**, y compris des permis délivrés, annulés ou ac
 
 **PermitClassGroup** et **WorkClassGroup** sont les catégories regroupées par la Ville, utiles pour compter l’activité résidentielle ou commerciale; **PermitClass** et **WorkClass** contiennent les valeurs détaillées. **LocationCount** et **LocationAddresses** comptent pour les permis qui visent plusieurs adresses, comme un projet de plusieurs bâtiments. La Ville renvoie les demandes générales sur les dossiers immobiliers à son service de recherche foncière : le jeu ouvert est un extrait publié, pas une recherche de titre.
 
+## Permis délivrés de 2016 à 2025
+
+Au 7 décembre 2026, le jeu comptait 505 179 dossiers, dont les demandes vont du 22 juin 1999 au 3 décembre 2026. Selon l’année de **IssuedDate**, la Ville a délivré 22 721 permis en 2025, après 24 690 en 2024, le sommet des données; 19 974 avaient été délivrés en 2026 au 3 décembre. Les permis délivrés en 2025 comptent 25 967 logements dans **HousingUnits**, dont 22 493 sur des permis de construction neuve (**WorkClassGroup** New).
+
+![Graphique à colonnes des permis de construction délivrés chaque année par la Ville de Calgary de 2016 à 2025 : de 14 909 en 2016 à un sommet de 24 690 en 2024, puis 22 721 en 2025; le tableau ci-dessous donne tous les chiffres.](/guide-charts/calgary-building-permits-map.fr.svg)
+
+| Année de délivrance | Permis |
+|---|---|
+| 2016 | 14 909 |
+| 2017 | 16 757 |
+| 2018 | 16 357 |
+| 2019 | 16 605 |
+| 2020 | 17 524 |
+| 2021 | 20 440 |
+| 2022 | 19 549 |
+| 2023 | 20 275 |
+| 2024 | 24 690 |
+| 2025 | 22 721 |
+
 ## Vérifier les dates et la source officielle
 
 La date du catalogue sur la fiche du jeu indique la dernière modification de la fiche ou du fichier par la Ville. Ce n’est pas la date d’inspection d’une propriété. La [page du jeu de données de la Ville de Calgary](https://data.calgary.ca/d/c2es-76ed) décrit les champs et renvoie à la FAQ sur le processus de permis.

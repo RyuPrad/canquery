@@ -35,6 +35,25 @@ La source comprend **des demandes ainsi que des permis**. La présence d’un do
 
 Il s’agit aussi de dossiers actifs, et non d’un historique complet de tous les travaux. Une recherche vide ne prouve pas qu’une propriété n’a jamais fait l’objet d’un permis. Vérifiez l’orthographe, essayez un nom de rue plus court et consultez la description fournie par la Ville avant de tirer une conclusion.
 
+## Dossiers actifs par type de permis
+
+Au 7 décembre 2026, la table comptait 185 478 dossiers actifs pour 164 570 numéros de permis, répartis en 24 types de permis; la demande la plus récente datait du 4 décembre 2026. 110 699 dossiers avaient le statut **Inspection**, 35 190 **Permit Issued** et 19 651 **Revision Issued**.
+
+![Graphique à barres des dossiers des permis de construction actifs de Toronto par type de permis au 7 décembre 2026 : petits projets résidentiels (41 213), plomberie (39 214) et mécanique (33 433) en tête; le tableau ci-dessous donne tous les chiffres.](/guide-charts/toronto-building-permits.fr.svg)
+
+| Type de permis (**PERMIT_TYPE**) | Dossiers actifs |
+|---|---|
+| Small Residential Projects (petits projets résidentiels) | 41 213 |
+| Plumbing(PS) (plomberie) | 39 214 |
+| Mechanical(MS) (mécanique) | 33 433 |
+| Building Additions/Alterations (agrandissements et transformations) | 29 988 |
+| Drain and Site Service (drains et viabilisation) | 14 299 |
+| New Houses (maisons neuves) | 10 894 |
+| Fire/Security Upgrade (mise à niveau incendie et sécurité) | 5 805 |
+| Les 17 autres types | 10 632 |
+
+Un permis peut avoir plusieurs dossiers, un par révision (**REVISION_NUM**) : 17 207 numéros de permis en avaient plus d’un. Ce sont donc des nombres de dossiers, et non de permis.
+
 ## Vérifier les dates et la source
 
 La date de mise à jour des métadonnées concerne la fiche du jeu de données. Elle ne correspond pas nécessairement à la date d’inspection d’une propriété. De même, la date « Liens vérifiés » de ce guide indique quand nous avons vérifié les liens et le parcours de consultation, pas chaque permis.

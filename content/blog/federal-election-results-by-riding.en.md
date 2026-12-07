@@ -1,4 +1,4 @@
-You want the official result of a federal election in your riding: who was elected, by how many votes, the turnout and every candidate's share. Elections Canada publishes the **Official Voting Results** of each general election as a set of CSV tables on the Government of Canada's open data portal. This guide uses the **44th General Election** (September 20, 2021); the tables for the 43rd and 42nd general elections follow the same layout.
+You want the official result of a federal election in your riding: who was elected, by how many votes, the turnout and every candidate's share. Elections Canada publishes the **Official Voting Results** of each general election as a set of CSV tables on the Government of Canada's open data portal. This guide uses the **44th General Election** (September 20, 2021); the tables for the 43rd and 42nd general elections follow the same layout. Elections Canada has published the official results of the 45th General Election (April 28, 2025) on its own website; on December 7, 2026 they were not yet on the open data portal.
 
 ## Find your riding's result
 
@@ -19,7 +19,28 @@ The candidate's political affiliation is part of the **Candidate** field in this
 
 The dataset's other tables summarize the same election: electors and polling stations (Table 1), turnout across the 2021, 2019, 2015 and 2011 elections (Table 4), votes by voting method (Table 5) and seats by political affiliation (Table 7). The [43rd General Election](/datasets/199e5070-2fd5-49d3-aa21-aece08964d18) (2019) and the [42nd General Election](/datasets/775f3136-1aa3-4854-a51e-1a2dab362525) (2015) datasets use the same table numbers. Poll-by-poll results are published as [separate datasets](/datasets/d5512235-cfb2-4ccf-a886-547913f4aa52).
 
-Electoral district boundaries changed after the 2022 representation order, so a riding name in these tables may not match the riding you vote in today.
+Electoral district boundaries changed with the 2023 Representation Order, first used at the 2025 election with 343 districts, so a riding name in these tables may not match the riding you vote in today.
+
+## The 2025 election and turnout since 2004
+
+On December 7, 2026 the open data portal had no Official Voting Results tables for the 45th General Election of April 28, 2025, so this guide stays with the 44th. Elections Canada publishes the 2025 results on its own site, including [Table 11, voting results by electoral district](https://www.elections.ca/res/rep/off/ovrGE45/62/table11E.html), with one row for each of the 343 electoral districts, and [Table 3, ballots cast and voter turnout](https://www.elections.ca/res/rep/off/ovrGE45/62/table3E.html): 19,811,520 ballots were cast by the 28,731,275 electors on the lists, a turnout of 69.0%.
+
+For turnout over time, Elections Canada publishes [Turnout by Age, Gender and Province, GE38–GE45](/datasets/b545fe25-5cf5-4488-9923-b5c2ebeeb8cc), a live table on CanQuery. It divides the ballots cast by the estimated number of Canadian citizens of voting age rather than by the electors on the lists, because the share of eligible electors who are on the lists changes over time (95.2% in 2025, according to its data dictionary). Its estimate for 2025 is therefore 68.0%.
+
+![Column chart of the estimated turnout of eligible electors in Canada at each general election from 2004 to 2025: 58.5% in 2004, a low of 56.5% in 2008 and 68.0% in 2025; the table below gives every figure.](/guide-charts/federal-election-results-by-riding.en.svg)
+
+| General election | Estimated turnout of eligible electors |
+|---|---|
+| 38th, 2004 | 58.5% |
+| 39th, 2006 | 62.8% |
+| 40th, 2008 | 56.5% |
+| 41st, 2011 | 58.5% |
+| 42nd, 2015 | 66.1% |
+| 43rd, 2019 | 67.0% |
+| 44th, 2021 | 62.2% |
+| 45th, 2025 | 68.0% |
+
+To compare age groups, genders or provinces, filter **AGE_GROUP_E**, **GENDER_E** and **PROVINCE_E**; the figures above are the rows for **Canada**, **All genders** and **All ages**.
 
 ## Check the official source
 

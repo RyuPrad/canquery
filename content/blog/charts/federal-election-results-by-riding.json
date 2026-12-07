@@ -1,0 +1,67 @@
+{
+ "id": "federal-election-results-by-riding",
+ "kind": "columns",
+ "format": "percent",
+ "title": {
+  "en": "Estimated turnout of eligible electors in Canada, general elections 2004 to 2025 (Elections Canada)",
+  "fr": "Participation estimée des électeurs admissibles au Canada, élections générales de 2004 à 2025 (Élections Canada)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "2004",
+    "fr": "2004"
+   },
+   "value": 0.5846
+  },
+  {
+   "label": {
+    "en": "2006",
+    "fr": "2006"
+   },
+   "value": 0.6281
+  },
+  {
+   "label": {
+    "en": "2008",
+    "fr": "2008"
+   },
+   "value": 0.5648
+  },
+  {
+   "label": {
+    "en": "2011",
+    "fr": "2011"
+   },
+   "value": 0.585
+  },
+  {
+   "label": {
+    "en": "2015",
+    "fr": "2015"
+   },
+   "value": 0.6607
+  },
+  {
+   "label": {
+    "en": "2019",
+    "fr": "2019"
+   },
+   "value": 0.6704
+  },
+  {
+   "label": {
+    "en": "2021",
+    "fr": "2021"
+   },
+   "value": 0.6225
+  },
+  {
+   "label": {
+    "en": "2025",
+    "fr": "2025"
+   },
+   "value": 0.6797
+  }
+ ]
+}

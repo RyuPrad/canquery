@@ -1,0 +1,66 @@
+{
+ "id": "toronto-business-licences",
+ "kind": "bars",
+ "title": {
+  "en": "Toronto business licences without a cancel date, by category (City of Toronto data, December 7, 2026)",
+  "fr": "Licences d’entreprise de Toronto sans date d’annulation, par catégorie (données de la Ville, 7 décembre 2026)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "Eating or drinking establishment",
+    "fr": "Restaurant ou débit de boissons"
+   },
+   "value": 7930
+  },
+  {
+   "label": {
+    "en": "Take-out or retail food establishment",
+    "fr": "Commerce alimentaire ou mets à emporter"
+   },
+   "value": 6473
+  },
+  {
+   "label": {
+    "en": "Taxicab owner",
+    "fr": "Propriétaire de taxi"
+   },
+   "value": 4198
+  },
+  {
+   "label": {
+    "en": "Personal services setting",
+    "fr": "Établissement de services personnels"
+   },
+   "value": 3619
+  },
+  {
+   "label": {
+    "en": "Public garage",
+    "fr": "Garage public"
+   },
+   "value": 2984
+  },
+  {
+   "label": {
+    "en": "Building renovator",
+    "fr": "Entrepreneur en rénovation"
+   },
+   "value": 1427
+  },
+  {
+   "label": {
+    "en": "Commercial parking lot",
+    "fr": "Stationnement commercial"
+   },
+   "value": 1019
+  },
+  {
+   "label": {
+    "en": "All other categories",
+    "fr": "Toutes les autres catégories"
+   },
+   "value": 9871
+  }
+ ]
+}

@@ -14,6 +14,25 @@ You want to know which Calgary ward an address belongs to, who the ward's counci
 2. Zoom to an address and select the polygon covering it. **ward_num** is the ward and **councillor** names its councillor.
 3. The councillor's name is the one the City recorded when it last updated the dataset. Before you write to a councillor, confirm the name on the City's website.
 
+On December 7, 2026 the dataset, which the City last updated on December 1, 2026, named the same 14 councillors as the City's [City Council page](https://www.calgary.ca/council/citycouncil.html): the council elected on October 20, 2025.
+
+| Ward (**ward_num**) | Councillor (**councillor**) |
+|---|---|
+| 1 | Kim Tyers |
+| 2 | Jennifer Wyness |
+| 3 | Andrew Yule |
+| 4 | Daniel James (DJ) Kelly |
+| 5 | Raj Dhaliwal |
+| 6 | John Pantazopoulos |
+| 7 | Myke Atkinson |
+| 8 | Nathaniel Schmidt |
+| 9 | Harrison M. Clark |
+| 10 | Andre Chabot |
+| 11 | Rob Ward |
+| 12 | Mike Jamieson |
+| 13 | Dan McLean |
+| 14 | Landon Johnston |
+
 ## Compare wards with census totals
 
 1. [Open the 2021 boundary set as a table](/resources/socrata-calgary-open-data-resource-bxgr-t8xb). It has one row per ward, identified by **WardNumber**.
@@ -21,6 +40,27 @@ You want to know which Calgary ward an address belongs to, who the ward's counci
 3. Chart a column across the 14 rows, or export the table as CSV to work with it elsewhere.
 
 The table has 14 rows and is prepared the first time someone opens it.
+
+![Column chart of the residents in each of Calgary's 14 wards in the 2021 boundary set, as the City last updated it on June 15, 2020: from 81,482 in Ward 3 to 105,331 in Ward 11; the table below gives every figure.](/guide-charts/calgary-ward-map.en.svg)
+
+| Ward (**WardNumber**) | Residents (**SUM_RES_CNT**) |
+|---|---|
+| 1 | 89,254 |
+| 2 | 92,115 |
+| 3 | 81,482 |
+| 4 | 89,707 |
+| 5 | 95,717 |
+| 6 | 98,601 |
+| 7 | 84,399 |
+| 8 | 95,687 |
+| 9 | 88,049 |
+| 10 | 92,901 |
+| 11 | 105,331 |
+| 12 | 96,167 |
+| 13 | 91,235 |
+| 14 | 85,066 |
+
+The City last updated the 2021 set on June 15, 2020, and its description does not name the census year. These totals describe the 2021 boundaries, which differ from the current ones in a few wards (see below).
 
 ## Read the fields
 

@@ -1,0 +1,52 @@
+{
+ "id": "canada-earthquakes",
+ "kind": "bars",
+ "title": {
+  "en": "Earthquakes in NRCan’s archive, 1985 to 2019, by magnitude (101,365 events)",
+  "fr": "Séismes de l’archive de RNCan, de 1985 à 2019, par magnitude (101 365 événements)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "Under 2",
+    "fr": "Moins de 2"
+   },
+   "value": 48100
+  },
+  {
+   "label": {
+    "en": "2 to 2.9",
+    "fr": "2 à 2,9"
+   },
+   "value": 35928
+  },
+  {
+   "label": {
+    "en": "3 to 3.9",
+    "fr": "3 à 3,9"
+   },
+   "value": 14732
+  },
+  {
+   "label": {
+    "en": "4 to 4.9",
+    "fr": "4 à 4,9"
+   },
+   "value": 2231
+  },
+  {
+   "label": {
+    "en": "5 to 5.9",
+    "fr": "5 à 5,9"
+   },
+   "value": 326
+  },
+  {
+   "label": {
+    "en": "6 and over",
+    "fr": "6 et plus"
+   },
+   "value": 48
+  }
+ ]
+}

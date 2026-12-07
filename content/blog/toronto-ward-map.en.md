@@ -6,7 +6,7 @@ You want to know which of Toronto's 25 wards an address is in, who its councillo
 | Wards | 25, in force since December 1, 2018 |
 | Ward fields | **WARD_NUMBER** and **AREA_NAME**, for example Toronto Centre, ward 13 |
 | Councillor fields | **COUNCILLOR**, **PHONE_NUMBER**, **EMAIL_ADDRESS** and **URL_LINK** |
-| Recorded | **DATE_EFFECTIVE** 2025-04-16 on every row: the council in office before the October 26, 2026 election |
+| Recorded | On December 7, 2026 the 25 rows named the councillors in office since November 15, 2026, although **DATE_EFFECTIVE** still read 2025-04-16 on every row |
 | On CanQuery | An interactive map and a 25-row live table you can search, sort and export as CSV |
 
 ## Find your ward on the map
@@ -23,7 +23,7 @@ Near a boundary, zoom in further before you decide. If you still cannot tell, th
 2. Search for the ward's name or filter **WARD_NUMBER**, then read **COUNCILLOR**, **PHONE_NUMBER** and **EMAIL_ADDRESS**.
 3. **URL_LINK** opens the councillor's page on toronto.ca, with the councillor's office addresses, phone numbers and email.
 
-Read the councillor fields with their date. Every row carries **DATE_EFFECTIVE** 2025-04-16, so the table names the councillors who held the seats before the municipal election of October 26, 2026. The council elected that day takes office on November 15, 2026, and the City Clerk's Office refreshes the dataset as new information is available. Until a newer table appears, look up your address on the [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) page before you write to a councillor.
+Read the councillor fields with their date. On December 7, 2026 the table's 25 rows named the same councillors as the City's [Members of Council](https://www.toronto.ca/city-government/council/members-of-council/) page: the council elected on October 26, 2026, in office since November 15, 2026. **DATE_EFFECTIVE** still read 2025-04-16 on every row, so the date alone does not tell you which council a row describes. The City Clerk's Office refreshes the dataset as new information is available; look up your address on the Members of Council page before you write to a councillor.
 
 ## Download the ward boundaries
 

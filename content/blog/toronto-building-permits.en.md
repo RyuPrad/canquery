@@ -35,6 +35,25 @@ The source includes **applications as well as permits**. Finding a record does n
 
 This is also an active-records dataset, not a complete history of every building project. An empty search does not prove that a property has never had a permit. Before drawing a conclusion, check your spelling, try a shorter street name, and review the publisher’s description of the dataset.
 
+## Active records by permit type
+
+On December 7, 2026 the table held 185,478 active records for 164,570 permit numbers, under 24 permit types; the most recent application was dated December 4, 2026. 110,699 of the records had the status **Inspection**, 35,190 **Permit Issued** and 19,651 **Revision Issued**.
+
+![Bar chart of the records in Toronto's active building permits by permit type on December 7, 2026: small residential projects 41,213, plumbing 39,214 and mechanical 33,433 lead; the table below gives every figure.](/guide-charts/toronto-building-permits.en.svg)
+
+| Permit type (**PERMIT_TYPE**) | Active records |
+|---|---|
+| Small Residential Projects | 41,213 |
+| Plumbing(PS) | 39,214 |
+| Mechanical(MS) | 33,433 |
+| Building Additions/Alterations | 29,988 |
+| Drain and Site Service | 14,299 |
+| New Houses | 10,894 |
+| Fire/Security Upgrade | 5,805 |
+| The other 17 types | 10,632 |
+
+A permit can have several records, one for each revision (**REVISION_NUM**): 17,207 permit numbers had more than one, so these are counts of records rather than of permits.
+
 ## Check dates and the official source
 
 A catalogue metadata date describes a change to the dataset’s listing. It should not be read as the inspection date of a particular property. Likewise, the “Data links checked” date on this guide records our check of the links and workflow, not a fresh verification of every permit.

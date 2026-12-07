@@ -1,0 +1,66 @@
+{
+ "id": "federal-corporations-search",
+ "kind": "bars",
+ "title": {
+  "en": "Active federal business corporations by province of the registered office (Corporations Canada file of December 6, 2026)",
+  "fr": "Sociétés par actions fédérales actives par province du siège (fichier de Corporations Canada du 6 décembre 2026)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "Ontario",
+    "fr": "Ontario"
+   },
+   "value": 447312
+  },
+  {
+   "label": {
+    "en": "Quebec",
+    "fr": "Québec"
+   },
+   "value": 117171
+  },
+  {
+   "label": {
+    "en": "British Columbia",
+    "fr": "Colombie-Britannique"
+   },
+   "value": 28481
+  },
+  {
+   "label": {
+    "en": "Alberta",
+    "fr": "Alberta"
+   },
+   "value": 25141
+  },
+  {
+   "label": {
+    "en": "Manitoba",
+    "fr": "Manitoba"
+   },
+   "value": 9240
+  },
+  {
+   "label": {
+    "en": "Nova Scotia",
+    "fr": "Nouvelle-Écosse"
+   },
+   "value": 5764
+  },
+  {
+   "label": {
+    "en": "Saskatchewan",
+    "fr": "Saskatchewan"
+   },
+   "value": 5080
+  },
+  {
+   "label": {
+    "en": "All others",
+    "fr": "Toutes les autres"
+   },
+   "value": 8105
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+{
+ "id": "cra-list-of-charities",
+ "kind": "bars",
+ "title": {
+  "en": "Charities in the CRA’s 2025 List of charities, by province (December 7, 2026)",
+  "fr": "Organismes de la Liste 2025 de l’ARC, par province (7 décembre 2026)"
+ },
+ "rows": [
+  {
+   "label": {
+    "en": "Ontario",
+    "fr": "Ontario"
+   },
+   "value": 28886
+  },
+  {
+   "label": {
+    "en": "Quebec",
+    "fr": "Québec"
+   },
+   "value": 14340
+  },
+  {
+   "label": {
+    "en": "British Columbia",
+    "fr": "Colombie-Britannique"
+   },
+   "value": 11594
+  },
+  {
+   "label": {
+    "en": "Alberta",
+    "fr": "Alberta"
+   },
+   "value": 8757
+  },
+  {
+   "label": {
+    "en": "Manitoba",
+    "fr": "Manitoba"
+   },
+   "value": 4359
+  },
+  {
+   "label": {
+    "en": "Saskatchewan",
+    "fr": "Saskatchewan"
+   },
+   "value": 3757
+  },
+  {
+   "label": {
+    "en": "Nova Scotia",
+    "fr": "Nouvelle-Écosse"
+   },
+   "value": 3294
+  },
+  {
+   "label": {
+    "en": "All others",
+    "fr": "Tous les autres"
+   },
+   "value": 4187
+  }
+ ]
+}
