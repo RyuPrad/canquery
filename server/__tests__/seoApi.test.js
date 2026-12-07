@@ -1414,3 +1414,112 @@ describe('guide page initial data', () => {
         expect(missing.text).not.toContain('cq-initial');
     });
 });
+
+describe('what is in the data, on resource and dataset pages', () => {
+    let distDir;
+    let spa;
+    const navigate = { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate' };
+    const span = { coverage_start: '2011-01-01 00:00:00', coverage_end: '2025-12-31 00:00:00', frequency: 'P1Y' };
+    const dataset = { id: 'd1', name: 'permits', title_en: 'Building permits', title_fr: 'Permis de construire', notes_en: 'Active permits.',
+        metadata_modified: '2026-07-01T00:00:00.000Z', places: [], provenance_sources: [], ...span };
+    const live = { id: 'r1', dataset_id: 'd1', name_en: 'Active permits', format: 'CSV', url: 'https://example.test/permits.csv', size_bytes: 1000,
+        datastore_active: true, raw: { source_id: 'toronto-open-data' }, dataset_name: 'permits', dataset_title_en: 'Building permits',
+        places: [], provenance_sources: [], dataset_coverage_start: span.coverage_start, dataset_coverage_end: span.coverage_end, dataset_frequency: 'P1Y' };
+    const stored = row => ({
+        origin: 'datastore', source_version: resourceVersion(row), sampled_at: '2026-12-05T06:00:00Z', columns_total: 4, upstream_total: '5000',
+        fields: [{ id: 'STREET_NAME', label: 'Street <name>', type: 'text' }, { id: 'EST_COST', label: 'EST_COST', type: 'numeric' }],
+        records: [['KING ST W', '120000']]
+    });
+    const section = text => { const match = text.match(/<section data-cq-summary="([a-z]+)">.*?<\/section>/s); return match ? match[0] : null; };
+    const readInitial = text => {
+        const match = text.match(/<script type="application\/json" id="cq-initial">(.*?)<\/script>/s);
+        return match ? JSON.parse(match[1]) : null;
+    };
+    const datasetLd = text => {
+        const blocks = [...text.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(match => JSON.parse(match[1]));
+        return blocks.flat().find(item => item['@type'] === 'Dataset');
+    };
+
+    beforeAll(() => {
+        distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'canquery-summary-'));
+        fs.writeFileSync(path.join(distDir, 'index.html'),
+            '<!doctype html><html><head><!-- seo:start --><title>x</title><!-- seo:end --></head><body><div id="root"></div></body></html>');
+        spa = express();
+        spa.get(/.*/, serveSpa(distDir));
+    });
+    afterAll(() => fs.rmSync(distDir, { recursive: true, force: true }));
+    beforeEach(() => {
+        catalogRead.getResourceById.mockResolvedValue(live);
+        catalogRead.getDatasetByIdOrName.mockResolvedValue(dataset);
+        catalogRead.listResourcesForDataset.mockResolvedValue([{ ...live, id: 'r0', datastore_active: false, format: 'PDF', url: 'https://example.test/a.pdf' }, live]);
+        rowSampleQueries.getResourceRowSample.mockResolvedValue(stored(live));
+    });
+
+    it('tells a crawler what a live table holds, before its first rows, and gives the application the same summary', async () => {
+        const res = await request(spa).get('/resources/r1').set(navigate);
+        expect(res.status).toBe(200);
+        const html = section(res.text);
+        expect(html).toContain('<p>The publisher’s live table has 5,000 rows and 4 columns. CanQuery read its first rows on 2026-12-05. ' +
+            'The publisher says the data covers 2011 to 2025. Update frequency stated by the publisher: yearly.</p>');
+        expect(html).toContain('<tr><th scope="row">Street &lt;name&gt;</th><td>Text</td></tr>');
+        expect(res.text.indexOf('data-cq-summary=')).toBeLessThan(res.text.indexOf('data-cq-sample='));
+        // A live table's size joins the page's facts.
+        expect(res.text).toContain('<div><dt>Rows</dt><dd>5,000</dd></div><div><dt>Fields</dt><dd>4</dd></div>');
+        const payload = readInitial(res.text);
+        expect(payload.summary).toMatchObject({ version: 1, resource: { id: 'r1' }, table: { origin: 'datastore', rows: 5000, columns_total: 4 },
+            coverage: { start: '2011-01-01', end: '2025-12-31' }, frequency: 'P1Y' });
+        expect(rowSampleQueries.getResourceRowSample).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads nothing for an in-app HTML fetch or HEAD', async () => {
+        const fetched = await request(spa).get('/resources/r1').set({ 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors' });
+        expect(section(fetched.text)).toBeNull();
+        await request(spa).head('/resources/r1');
+        expect(rowSampleQueries.getResourceRowSample).not.toHaveBeenCalled();
+    });
+
+    it('describes a dataset\'s first indexable table on its first page, with its file and first rows, in its structured data too', async () => {
+        const res = await request(spa).get('/datasets/permits').set(navigate);
+        expect(res.status).toBe(200);
+        const html = section(res.text);
+        expect(html).toContain('<p>From the file: <a href="/resources/r1">Active permits (CSV)</a></p>');
+        expect(html).toContain('<h3>Its first rows</h3>');
+        expect(html).toContain('<td>KING ST W</td><td>120000</td>');
+        // Its one table describes the dataset: the columns are its variables.
+        expect(datasetLd(res.text)).toMatchObject({ temporalCoverage: '2011-01-01/2025-12-31', variableMeasured: ['Street <name>', 'EST_COST'] });
+        expect(readInitial(res.text).summary).toMatchObject({ resource: { id: 'r1' }, only_table: true });
+        expect(rowSampleQueries.getResourceRowSample).toHaveBeenCalledWith('r1');
+    });
+
+    it('leaves the section to the first page, and the variables to pages a browser or crawler loads', async () => {
+        catalogRead.listResourcesForDataset.mockResolvedValue([live, ...Array.from({ length: 60 }, (_, index) => ({
+            id: 'p' + index, dataset_id: 'd1', name_en: 'Agenda ' + index, format: 'PDF', url: 'https://example.test/' + index + '.pdf' }))]);
+        const later = await request(spa).get('/datasets/permits?page=2').set(navigate);
+        expect(later.status).toBe(200);
+        expect(section(later.text)).toBeNull();
+        const fetched = await request(spa).get('/datasets/permits').set({ 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors' });
+        expect(datasetLd(fetched.text)).toMatchObject({ temporalCoverage: '2011-01-01/2025-12-31' });
+        expect(datasetLd(fetched.text).variableMeasured).toBeUndefined();
+        expect(rowSampleQueries.getResourceRowSample).not.toHaveBeenCalled();
+    });
+
+    it('serves the summary to the application\'s in-app visits, on the website API only', async () => {
+        const resource = await request(app).get('/web-api/v1/resources/r1/summary');
+        expect(resource.status).toBe(200);
+        expect(resource.headers['cache-control']).toBe('public, max-age=300');
+        expect(resource.headers['x-robots-tag']).toBe('noindex');
+        expect(resource.body.data).toMatchObject({ resource: { id: 'r1' }, table: { rows: 5000 } });
+        expect(catalogRead.getResourceById).toHaveBeenCalledWith('r1', undefined, { pinned: true });
+        const set = await request(app).get('/web-api/v1/datasets/permits/summary');
+        expect(set.status).toBe(200);
+        expect(set.body.data).toMatchObject({ resource: { id: 'r1' }, only_table: true });
+        catalogRead.getResourceById.mockResolvedValue(null);
+        catalogRead.getDatasetByIdOrName.mockResolvedValue(null);
+        expect((await request(app).get('/web-api/v1/resources/nope/summary')).status).toBe(404);
+        expect((await request(app).get('/web-api/v1/datasets/nope/summary')).status).toBe(404);
+        expect((await request(app).get('/api/v1/resources/r1/summary')).status).toBe(404);
+        // Nothing to say is said as null.
+        catalogRead.getResourceById.mockResolvedValue({ ...live, datastore_active: false, format: 'PDF', dataset_coverage_start: null, dataset_frequency: null });
+        expect((await request(app).get('/web-api/v1/resources/r1/summary')).body.data).toBeNull();
+    });
+});

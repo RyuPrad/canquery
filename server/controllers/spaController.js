@@ -22,11 +22,8 @@ const catalogReadCache = require('../services/catalogReadCache');
 const { loadPlaceHub } = require('../services/placeHub');
 const { PAGE_SIZE, pageNumber, pagePath, pageSlice } = require('../services/catalogPagination');
 const adsense = require('../services/adsense');
-const rowSampleQueries = require('../db/rowSampleQueries');
-const { fromPrepared } = require('../services/rowSamples');
-const { classifyResource } = require('../services/resourceCapabilities');
-const { resourceVersion } = require('../services/resourceVersion');
-const { withinBudget } = require('../utils/timeBudget');
+const dataSummaries = require('../services/dataSummaries');
+const { variableMeasured } = require('../services/dataSummary');
 
 // The built index.html is immutable for the life of the process (a deploy
 // restarts the API), so read it once and reuse.
@@ -89,39 +86,9 @@ function isDocumentRequest(req) {
 }
 
 // The first rows of a resource's table in its page HTML, for crawlers that do
-// not run the application: a prepared copy's rows come from the first page the
-// page already read for its initial data; a live table's and a CSV file's from
-// the sample scripts/sample-resource-rows.js stored, while the resource is
-// still at the version it was read from. Never throws: without a sample the
-// page is as before. ROW_SAMPLES_RENDER=false hides every sample.
-const SAMPLE_READ_MS = 250;
-const SAMPLE_ORIGINS = { datastore: 'datastore', ingestable: 'file' };
-let sampleWarned = false;
-
-async function snapshotSample(row, initial, readSample = rowSampleQueries.getResourceRowSample) {
-    if (process.env.ROW_SAMPLES_RENDER === 'false') return null;
-    const capability = classifyResource(row).capability;
-    if (capability === 'ingested') {
-        const data = initial && initial.page === 0 && initial.rows ? initial.rows.data : null;
-        const sample = data ? fromPrepared(data, data.total) : null;
-        return sample && { ...sample, origin: 'prepared', read_at: row.ingested_at || null };
-    }
-    const origin = SAMPLE_ORIGINS[capability];
-    if (!origin || (origin === 'file' && String(row.format || '').toUpperCase() !== 'CSV')) return null;
-    let stored;
-    try {
-        stored = await withinBudget(readSample(row.id), SAMPLE_READ_MS);
-    } catch (err) {
-        // A missing table or grant (an older database) is logged once, not per page.
-        if (!sampleWarned) console.warn('Resource row samples unavailable:', err.message);
-        sampleWarned = true;
-        return null;
-    }
-    if (!stored || stored.origin !== origin || stored.source_version !== resourceVersion(row) ||
-        !Array.isArray(stored.fields) || !Array.isArray(stored.records)) return null;
-    return { fields: stored.fields, records: stored.records, columns_total: stored.columns_total,
-        upstream_total: stored.upstream_total == null ? null : Number(stored.upstream_total), origin, read_at: stored.sampled_at };
-}
+// not run the application, and what CanQuery knows of the table: see
+// services/dataSummaries.js. Never throws: without them the page is as before.
+const snapshotSample = dataSummaries.pageSample;
 
 function injectInitialData(html, payload) {
     if (!payload) return html;
@@ -221,9 +188,12 @@ async function resolvePage(requestTarget, deps = catalogRead) {
         const resources = await deps.listResourcesForDataset(dataset.id);
         const canonicalPath = '/datasets/' + encodeURIComponent(dataset.name || dataset.id);
         const meta = seoMeta.datasetMeta(dataset, resources, { page, pageItems: resources.slice(offset, offset + PAGE_SIZE) });
-        return { ...paginatedPage(canonicalPath, meta,
-            resources.slice(offset, offset + PAGE_SIZE + 1), page,
-            pagination => seoSnapshot.datasetSnapshot(dataset, resources, pagination)), datasetRows: { dataset, resources } };
+        let shown = null;
+        const resolved = paginatedPage(canonicalPath, meta, resources.slice(offset, offset + PAGE_SIZE + 1), page, pagination => {
+            shown = pagination;
+            return seoSnapshot.datasetSnapshot(dataset, resources, pagination);
+        });
+        return { ...resolved, datasetRows: { dataset, resources, pagination: shown } };
     }
     if (route.type === 'resource') {
         // The pin decides whether a prepared copy's page may be indexed (services/indexPolicy.js).
@@ -416,7 +386,18 @@ function serveSpa(distDir) {
         }
         if (page.status === 200 && page.row && wantsInitialData(req)) {
             const sample = await snapshotSample(page.row, initial);
-            if (sample) page = { ...page, body: seoSnapshot.resourceSnapshot(page.row, { sample }) };
+            const summary = dataSummaries.resourceSummary(page.row, { sample });
+            if (sample || summary) page = { ...page, body: seoSnapshot.resourceSnapshot(page.row, { sample, summary }) };
+            if (initial) initial = { ...initial, summary };
+        } else if (page.status === 200 && page.datasetRows && page.datasetRows.pagination && page.datasetRows.pagination.page === 1 &&
+            wantsInitialData(req)) {
+            const { dataset, resources, pagination } = page.datasetRows;
+            const summary = await dataSummaries.datasetSummary(dataset, resources);
+            if (summary) {
+                page = { ...page, meta: seoMeta.withVariables(page.meta, variableMeasured(summary)),
+                    body: seoSnapshot.datasetSnapshot(dataset, resources, pagination, { summary }) };
+            }
+            if (initial) initial = { ...initial, summary };
         }
         const privatePage = isPrivatePage(req.path);
         const adsClient = adsense.adsenseClient();

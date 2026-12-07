@@ -5,6 +5,7 @@ import {
   listResponse
 } from '../api/responseContracts.js';
 import { normalizeResource } from '../api/resourceEnvelope.js';
+import { isDataSummary } from './dataSummary.js';
 
 // A direct visit to a resource page receives, inside its HTML, the metadata
 // envelope and (for the unfiltered table view of a prepared copy) the first
@@ -17,6 +18,12 @@ import { normalizeResource } from '../api/resourceEnvelope.js';
 
 export const INITIAL_DATA_ID = 'cq-initial';
 const VERSION = 1;
+
+// The page's summary (What's in this data): null when the server had nothing
+// to say, undefined when the block has none to offer (an older server, or a
+// summary this page cannot read), so the page asks for it.
+const summaryOf = (payload) =>
+  payload.summary === null ? null : isDataSummary(payload.summary) ? payload.summary : undefined;
 
 /** @param {unknown} value @returns {value is Record<string, any>} */
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -53,7 +60,8 @@ export function takeInitialData({ id, location, doc = document }) {
   return {
     resource: { ...payload.resource, data: normalizeResource(payload.resource.data) },
     rows: payload.rows,
-    page: payload.page
+    page: payload.page,
+    summary: summaryOf(payload)
   };
 }
 
@@ -80,7 +88,11 @@ export function takeDatasetInitialData({ idOrName, location, doc = document }) {
   const guides = record(payload.guides) ? payload.guides : {};
   if (!['en', 'fr'].every((lang) => record(guides[lang]) && listResponse(guides[lang])))
     return null;
-  return { dataset: payload.dataset, guides: { en: guides.en, fr: guides.fr } };
+  return {
+    dataset: payload.dataset,
+    guides: { en: guides.en, fr: guides.fr },
+    summary: summaryOf(payload)
+  };
 }
 
 /**

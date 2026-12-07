@@ -1,5 +1,5 @@
 import { getJSON, postJSON } from './client.js';
-import { resourceResponse, queryResponse, previewResponse, rowsResponse, listResponse, datasetResponse, datasetListResponse, profileResponse, jobResponse, preparationResponse, chartsResponse, customChartResponse, insightCardsResponse } from './responseContracts.js';
+import { resourceResponse, queryResponse, previewResponse, rowsResponse, listResponse, datasetResponse, datasetListResponse, profileResponse, jobResponse, preparationResponse, chartsResponse, customChartResponse, insightCardsResponse, summaryResponse } from './responseContracts.js';
 import { normalizeResource } from './resourceEnvelope.js';
 import { isInsightCard } from '../utils/chartContract.js';
 
@@ -25,6 +25,18 @@ export function searchDatasets(params = {}, options = {}) {
 
 export function fetchDataset(idOrName) {
   return getJSON('/web-api/v1/datasets/' + encodeURIComponent(idOrName), undefined, { validate: datasetResponse });
+}
+
+// What's in this data (server/services/dataSummaries.js) for an in-app visit:
+// a direct visit finds it in the page. Resolves to the summary or null.
+export async function fetchDatasetSummary(idOrName, options) {
+  const result = await getJSON('/web-api/v1/datasets/' + encodeURIComponent(idOrName) + '/summary', undefined, { ...options, validate: summaryResponse });
+  return result.data;
+}
+
+export async function fetchResourceSummary(id, options) {
+  const result = await getJSON('/web-api/v1/resources/' + encodeURIComponent(id) + '/summary', undefined, { ...options, validate: summaryResponse });
+  return result.data;
 }
 
 export async function fetchResource(id, options) {

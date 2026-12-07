@@ -1,6 +1,7 @@
 import { useLang } from '../i18n.jsx';
 
-export default function CatalogOverview({ presentation, language, dataset = false }) {
+// `hideFields` leaves the field list to the page's summary (DataSummary), which lists the columns already.
+export default function CatalogOverview({ presentation, language, dataset = false, hideFields = false }) {
   const { lang, t } = useLang();
   if (!presentation) return null;
   const selectedLanguage = language || lang;
@@ -23,7 +24,7 @@ export default function CatalogOverview({ presentation, language, dataset = fals
       {!!presentation.languages?.length && <div><dt className="text-base-content/60">{t('preview.languages')}</dt><dd>{presentation.languages.map(code => t('preview.language_' + code)).join(', ')}</dd></div>}
       {!!actions.length && <div><dt className="text-base-content/60">{t('preview.actions')}</dt><dd>{actions.join(' · ')}</dd></div>}
     </dl>
-    {!!fields?.total && <div className="space-y-2">
+    {!hideFields && !!fields?.total && <div className="space-y-2">
       <h3 className="text-sm font-semibold">{t('preview.fields')} ({fields.items.length}/{fields.total})</h3>
       <p className="text-xs text-base-content/60">{t(fields.source === 'map' ? 'preview.map_fields' : 'preview.table_fields')}</p>
       <div className="overflow-x-auto"><table className="table table-sm w-full">

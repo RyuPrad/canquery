@@ -109,6 +109,7 @@ if (apiMiddleware.length) app.use('/api/v1', ...apiMiddleware);
 app.use(['/api','/web-api'], generalLimiter);
 // Website-only resource routes; unmatched paths fall through to the shared router.
 app.use('/web-api/v1/resources', webResourcesRouter);
+app.use('/web-api/v1/datasets', require('./routes/webDatasets'));
 // The homepage and gallery chart cards; website only.
 app.use('/web-api/v1/insights', require('./routes/webInsights'));
 // The /lmia pages' history of the positive LMIA employers list; website only.

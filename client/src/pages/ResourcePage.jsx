@@ -35,6 +35,8 @@ import LoadingSpinner from '../components/LoadingSpinner.jsx';
 import ResourceBadge from '../components/ResourceBadge.jsx';
 import Provenance from '../components/Provenance.jsx';
 import CatalogOverview from '../components/CatalogOverview.jsx';
+import DataSummary from '../components/DataSummary.jsx';
+import useDataSummary from '../hooks/useDataSummary.js';
 import LocalGuides from '../components/LocalGuides.jsx';
 import DatasetAlertSlot from '../components/DatasetAlertSlot.jsx';
 import QueryGateSlot from '../components/QueryGateSlot.jsx';
@@ -158,6 +160,8 @@ function ResourceExplorer({ id, navigationKey }) {
     notFound,
     reload: onPrepared
   } = useResourceMetadata(id, { initial: initial?.resource ?? null });
+  // What's in this data: in the page's HTML on a direct visit, asked for otherwise.
+  const summary = useDataSummary('resource', id, initial ? initial.summary : undefined);
   // The homepage's "Recently viewed" rail (this browser only).
   const viewedId = resource?.id;
   useEffect(() => {
@@ -715,7 +719,11 @@ function ResourceExplorer({ id, navigationKey }) {
               {resource.presentation.context[lang]}
             </p>
           )}
-          <CatalogOverview presentation={resource.presentation} />
+          <CatalogOverview
+            presentation={resource.presentation}
+            hideFields={Boolean(summary?.table?.columns?.length)}
+          />
+          <DataSummary summary={summary} />
           <DatasetHubLink datasetId={resource.dataset?.id} />
           {resource.dataset?.id && (
             <DatasetAlertSlot

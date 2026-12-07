@@ -5,6 +5,7 @@ import ResourcePage from './ResourcePage.jsx';
 
 vi.mock('../api/catalog.js', () => ({
   fetchBlog: vi.fn(() => Promise.resolve({ data: [] })),
+  fetchResourceSummary: vi.fn(() => Promise.resolve(null)),
   fetchResource: vi.fn(),
   queryResource: vi.fn(),
   fetchResourcePreview: vi.fn(),

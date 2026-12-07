@@ -6,11 +6,12 @@ import { LangProvider } from '../i18n.jsx';
 
 vi.mock('../api/catalog.js', () => ({
   fetchBlog: vi.fn(() => Promise.resolve({ data: [] })),
+  fetchDatasetSummary: vi.fn(() => Promise.resolve(null)),
   fetchDataset: vi.fn(),
   enqueueIngest: vi.fn(),
   fetchJob: vi.fn(),
 }));
-import { enqueueIngest, fetchDataset, fetchJob } from '../api/catalog.js';
+import { enqueueIngest, fetchDataset, fetchDatasetSummary, fetchJob } from '../api/catalog.js';
 
 function datasetEnvelope(queryMode, suffix = 'a') {
   return {
@@ -214,6 +215,36 @@ describe('DatasetPage embedded data', () => {
     expect(fetchDataset).not.toHaveBeenCalled();
     expect(fetchBlog).not.toHaveBeenCalled();
     expect(document.getElementById('cq-initial')).toBeNull();
+  });
+
+  const summary = {
+    version: 1, resource: { id: 'resource-a', title: { en: 'Resource A (CSV)', fr: 'Ressource A (CSV)' } },
+    table: { origin: 'datastore', read_at: '2026-12-05T06:00:00.000Z', rows: 5000, columns_total: 1,
+      columns: [{ id: 'ward', label: 'Ward', type: 'number', role: null }], shape: null, preview: [['3']], charts: null },
+    coverage: { start: '2011-01-01', end: null }, frequency: 'P1Y', only_table: true,
+  };
+
+  test('says what its table holds from the page itself, and asks for it after an in-app visit', async () => {
+    fetchDataset.mockReset();
+    const element = document.createElement('script');
+    element.type = 'application/json';
+    element.id = 'cq-initial';
+    element.textContent = JSON.stringify({ version: 1, kind: 'dataset', path: '/datasets/dataset-a', dataset: datasetEnvelope('datastore'),
+      guides: { en: { data: [] }, fr: { data: [] } }, summary });
+    document.body.appendChild(element);
+    const { unmount } = renderAt('/datasets/dataset-a');
+    const section = await screen.findByRole('heading', { level: 2, name: 'What’s in this data' });
+    expect(section.closest('section')).toHaveTextContent('The publisher’s live table has 5,000 rows and 1 column.');
+    expect(screen.getByRole('link', { name: 'Resource A (CSV)' })).toHaveAttribute('href', '/resources/resource-a');
+    expect(screen.getByRole('heading', { level: 3, name: 'Its first rows' })).toBeInTheDocument();
+    expect(fetchDatasetSummary).not.toHaveBeenCalled();
+    unmount();
+
+    fetchDataset.mockResolvedValue(datasetEnvelope('datastore'));
+    fetchDatasetSummary.mockResolvedValueOnce(summary);
+    renderAt('/datasets/dataset-a');
+    expect(await screen.findByText('The publisher says the data covers 2011 onward.', { exact: false })).toBeInTheDocument();
+    expect(fetchDatasetSummary).toHaveBeenCalledWith('dataset-a', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   test('fetches as usual when the block answers another URL', async () => {
