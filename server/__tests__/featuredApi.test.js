@@ -202,6 +202,14 @@ describe('GET /api/v1/insights/featured', () => {
         expect(chartQueries.runBatch.mock.calls.every(([plan]) => plan.tableName === 'r_replaced')).toBe(true);
     });
 
+    it('lets a background reader stop it: its signal reaches the reader lock', async () => {
+        seed(['permits']);
+        const controller = new AbortController();
+        const read = await service.analyzeCandidate({ resource_id: 'r-permits' }, 'en', { signal: controller.signal });
+        expect(read.analysis.charts.length).toBeGreaterThan(0);
+        expect(snapshots.withSnapshot).toHaveBeenCalledWith('r-permits', expect.any(Function), undefined, { signal: controller.signal });
+    });
+
     it('skips vanished, failed and evicted snapshots without reading them', async () => {
         seed(['permits', 'panel', 'counts']);
         catalog.getResourceById.mockImplementation(async id => (id === 'r-permits' ? null : id === 'r-panel' ? { ingest_status: 'failed' } : { ingest_status: 'ready' }));

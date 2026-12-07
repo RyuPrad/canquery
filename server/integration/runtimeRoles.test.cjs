@@ -17,7 +17,7 @@ if (!enabled || enabled !== process.env.CANQUERY_DATABASE_URL || enabled !== pro
     const { claimJob: claimMapJob } = require('../db/mapIndexQueries');
     const { listNoindexResourceSitemap, listShownNoindexDatasets, listPolicyNoindexDatasets, listPolicyNoindexResources,
         countSitemapDatasets, countSitemapResources, listDatasetSitemap, listResourceSitemap, listChangedSitemapPages,
-        listResourcesForDataset, getResourceById, listPortalDirectory } = require('../db/catalogReadQueries');
+        listResourcesForDataset, getResourceById, listPinnedCopies, listPortalDirectory } = require('../db/catalogReadQueries');
     const { getResourceRowSample } = require('../db/rowSampleQueries');
     const { readSample, runBatch } = require('../db/chartQueries');
     const { samplePlan } = require('../services/charts/profile');
@@ -84,6 +84,11 @@ if (!enabled || enabled !== process.env.CANQUERY_DATABASE_URL || enabled !== pro
             } else {
                 assert.equal(typeof (await getResourceById(prefix, dbFor(client), { pinned: true })).pinned, 'boolean');
             }
+            // The resource read carries its dataset's stated span and frequency for the pages' summaries.
+            assert.ok(['dataset_coverage_start', 'dataset_coverage_end', 'dataset_frequency'].every(column => column in resource));
+            // Only a role that may read pins can list the pinned copies, which the API reads for the pages' summaries.
+            if (role === 'canquery_map') await assert.rejects(listPinnedCopies(dbFor(client)), { code: '42501' });
+            else assert.ok(Array.isArray(await listPinnedCopies(dbFor(client))));
             // Only the API reads which pages Google showed, for the noindex sitemap, and only these two columns;
             // and only the API reads the samples a resource page shows, the LMIA history and the OAS benefit amounts.
             if (role !== 'canquery_api') {

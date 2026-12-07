@@ -11,6 +11,7 @@ const { datasetPresentation, resourcePresentation } = require('./catalogPresenta
 const { hostedRoute, pageOverride } = require('../extensions');
 const { adsenseClient } = require('./adsense');
 const { renderSampleTable } = require('./rowSamples');
+const { renderDataSummary } = require('./dataSummaryHtml');
 
 const { PAGE_SIZE, pagePath } = require('./catalogPagination');
 const { hubAvailable } = require('../utils/hubAvailability');
@@ -149,7 +150,8 @@ function sourceLinks(row) {
     return links;
 }
 
-function overviewSnapshot(presentation, dataset = false) {
+// `fields: false` leaves the field list to the page's summary, which lists the columns already.
+function overviewSnapshot(presentation, dataset = false, { fields: listFields = true } = {}) {
     const capabilities = presentation.capabilities;
     const actions = dataset ? [
         capabilities.ready && capabilities.ready + ' queryable resources',
@@ -160,7 +162,7 @@ function overviewSnapshot(presentation, dataset = false) {
         capabilities.map && 'Explore map', capabilities.download && 'Access original file'
     ].filter(Boolean);
     const fields = presentation.fields;
-    const table = fields.total ? '<h3>Available fields (' + fields.items.length + '/' + fields.total + ')</h3><p>' +
+    const table = listFields && fields.total ? '<h3>Available fields (' + fields.items.length + '/' + fields.total + ')</h3><p>' +
         (fields.source === 'map' ? 'Fields from the recorded map schema.' : 'Fields from the loaded table schema.') +
         '</p><div class="overflow-x-auto"><table><thead><tr><th scope="col">Field</th><th scope="col">Recorded type</th></tr></thead><tbody>' +
         fields.items.map(field => '<tr><th scope="row">' + text(field.name) + '</th><td>' + text(field.type || 'Not recorded') + '</td></tr>').join('') +
@@ -192,7 +194,8 @@ function datasetLead(info) {
         (info.bilingual ? ' Files are available in English and French.' : '');
 }
 
-function datasetSnapshot(dataset, resources, pagination) {
+// `summary` is what the dataset's first indexable table holds (services/dataSummaries.js), on the first page.
+function datasetSnapshot(dataset, resources, pagination, { summary = null } = {}) {
     const presentation = datasetPresentation(dataset, resources);
     const info = catalogFacts.datasetFacts(dataset, resources);
     const title = seo.plainText(dataset.title_en) || seo.plainText(dataset.title_fr) || dataset.name || dataset.id;
@@ -223,7 +226,7 @@ function datasetSnapshot(dataset, resources, pagination) {
         title,
         lead: datasetLead(info),
         summary: presentation.summary.en,
-        overviewHtml: overviewSnapshot(presentation, true),
+        overviewHtml: overviewSnapshot(presentation, true) + (pagination && pagination.page > 1 ? '' : renderDataSummary(summary, { dataset: true })),
         sources: sourceLinks(dataset),
         guides: dataset.id || dataset.name ? datasetGuides(dataset.id || dataset.name) : [],
         sections: hubSections(dataset.id),
@@ -250,8 +253,9 @@ function originalFileLink(resource) {
 }
 
 // `sample` is the first rows of the resource's table (services/rowSamples.js),
-// for crawlers that do not run the application.
-function resourceSnapshot(resource, { sample = null } = {}) {
+// for crawlers that do not run the application; `summary` what CanQuery knows
+// of the table (services/dataSummaries.js).
+function resourceSnapshot(resource, { sample = null, summary = null } = {}) {
     const presentation = resourcePresentation(resource);
     const name = presentation.title.en;
     const datasetName = seo.plainText(resource.dataset_title_en) || seo.plainText(resource.dataset_title_fr) || resource.dataset_name || resource.dataset_id;
@@ -259,6 +263,9 @@ function resourceSnapshot(resource, { sample = null } = {}) {
     const organization = seo.plainText(resource.org_title_en) || seo.plainText(resource.org_title_fr);
     const capability = classifyResource(resource).capability;
     const info = catalogFacts.resourceFacts(resource);
+    // A live table's size is in its summary's first sentence. It is not added to the facts: a longer
+    // list re-wraps when the web font arrives, and moves the page while this HTML is on screen.
+    const table = summary && summary.table;
     const links = [];
     if (organization && resource.org_name) {
         links.push({ path: '/organizations/' + encodeURIComponent(resource.org_name), label: organization });
@@ -278,7 +285,8 @@ function resourceSnapshot(resource, { sample = null } = {}) {
         title: name,
         summary: presentation.summary.en,
         overviewHtml: (presentation.context.en ? '<p>' + text(presentation.context.en) + '</p>' : '') +
-            originalFileLink(resource) + overviewSnapshot(presentation) + renderSampleTable(sample),
+            originalFileLink(resource) + overviewSnapshot(presentation, false, { fields: !(table && table.columns.length) }) +
+            renderDataSummary(summary) + renderSampleTable(sample),
         sources: sourceLinks(resource),
         guides: resource.dataset_id || resource.dataset_name ? datasetGuides(resource.dataset_id || resource.dataset_name) : [],
         sections: hubSections(resource.dataset_id),

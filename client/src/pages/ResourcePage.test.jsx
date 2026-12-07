@@ -6,6 +6,7 @@ import { LangProvider } from '../i18n.jsx';
 
 vi.mock('../api/catalog.js', () => ({
   fetchBlog: vi.fn(() => Promise.resolve({ data: [] })),
+  fetchResourceSummary: vi.fn(() => Promise.resolve(null)),
   fetchResource: vi.fn(),
   queryResource: vi.fn(),
   fetchResourcePreview: vi.fn(),
@@ -35,13 +36,14 @@ vi.mock('../components/ChartPanel.jsx', async () => {
     },
   };
 });
-import { prepareResource, fetchJob, fetchResource, queryResource, recordResourceActivity, fetchResourcePreview, fetchResourceRows } from '../api/catalog.js';
+import { prepareResource, fetchJob, fetchResource, queryResource, recordResourceActivity, fetchResourcePreview, fetchResourceRows, fetchResourceSummary } from '../api/catalog.js';
 import { clearLocalTables } from '../hooks/useLocalTable.js';
 import { ApiError, NotIngestedError } from '../api/client.js';
 import * as rowPageCache from '../utils/rowPageCache.js';
 import { clearResourceHints, rememberResource } from '../utils/resourceHints.js';
 import { markEngaged } from '../utils/engagement.js';
 import { allowQuery } from '../utils/queryGate.js';
+import { clearDataSummaries } from '../hooks/useDataSummary.js';
 
 // These visits have a person on the page; ResourcePage.engagement.test.jsx has none.
 markEngaged();
@@ -92,6 +94,7 @@ function ResourceHistoryNavigation() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearDataSummaries();
   allowQuery.mockImplementation(() => true);
   localStorage.clear();
   rowPageCache.clear();
@@ -1268,5 +1271,50 @@ describe('ResourcePage table searches and the hosted gate', () => {
     await waitFor(() => expect(searchBox()).toHaveValue('first'));
     await act(async () => pause(300));
     expect(allowQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe('ResourcePage summary', () => {
+  const summary = {
+    version: 1, resource: { id: 'a', title: { en: 'Resource a', fr: 'Ressource a' } },
+    table: { origin: 'prepared', read_at: '2026-09-01T00:00:00.000Z', rows: 200, columns_total: 1,
+      columns: [{ id: 'name', label: 'Name', type: 'text', role: 'label' }], shape: 'records', preview: null, charts: null },
+    coverage: null, frequency: null, only_table: false,
+  };
+  const embed = (extra) => {
+    const element = document.createElement('script');
+    element.type = 'application/json';
+    element.id = 'cq-initial';
+    element.textContent = JSON.stringify({ version: 1, path: '/resources/a', page: null,
+      resource: { ...resourceEnvelope('a'), pagination: { nextCursor: null }, meta: {} }, rows: null, ...extra });
+    document.body.appendChild(element);
+  };
+  const renderAt = () => render(<MemoryRouter initialEntries={['/resources/a']}>
+    <Routes><Route path="/resources/:id" element={<ResourcePage />} /></Routes>
+  </MemoryRouter>);
+
+  test('says what the table holds from the page itself, without asking', async () => {
+    embed({ summary });
+    renderAt();
+    const heading = await screen.findByRole('heading', { level: 2, name: 'What’s in this data' });
+    expect(heading.closest('section')).toHaveTextContent('CanQuery’s prepared copy of this file has 200 rows and 1 column.');
+    expect(heading.closest('section')).toHaveTextContent('CanQuery reads it as a table of records, one per row.');
+    expect(screen.getByRole('columnheader', { name: 'Read as' })).toBeInTheDocument();
+    expect(fetchResourceSummary).not.toHaveBeenCalled();
+  });
+
+  test('says nothing when the page has nothing to say, and asks after an in-app visit', async () => {
+    embed({ summary: null });
+    const { unmount } = renderAt();
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'What’s in this data' })).not.toBeInTheDocument();
+    expect(fetchResourceSummary).not.toHaveBeenCalled();
+    unmount();
+    // Another tab: nothing read yet, so the page asks.
+    clearDataSummaries();
+    fetchResourceSummary.mockResolvedValueOnce(summary);
+    renderAt();
+    expect(await screen.findByRole('heading', { level: 2, name: 'What’s in this data' })).toBeInTheDocument();
+    expect(fetchResourceSummary).toHaveBeenCalledWith('a', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 });

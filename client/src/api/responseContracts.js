@@ -1,4 +1,5 @@
 import { isChartsData, isCustomChartData } from '../utils/chartContract.js';
+import { isDataSummary } from '../utils/dataSummary.js';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const field = value => record(value) && typeof value.id === 'string' && typeof value.type === 'string' &&
@@ -44,6 +45,8 @@ export const datasetListResponse = ({ data, meta }) => listResponse({ data }) &&
 export const chartsResponse = ({ data }) => isChartsData(data);
 export const customChartResponse = ({ data }) => isCustomChartData(data);
 export const insightCardsResponse = ({ data }) => Array.isArray(data);
+// A page's summary, or null when there is nothing to say.
+export const summaryResponse = ({ data }) => data === null || isDataSummary(data);
 
 export const profileResponse = ({ data }) => record(data) && Array.isArray(data.columns) &&
   data.columns.every(field) && Number.isSafeInteger(data.row_count) && data.row_count >= 0;

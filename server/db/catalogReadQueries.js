@@ -226,10 +226,18 @@ async function organizationDatasetIds(orgIdOrName, { limit = 30001 } = {}, db = 
     return rows.map(row => row.id);
 }
 
+// The time span and update frequency a record states (the federal catalogue's
+// time_period_coverage_start/_end and frequency), for the pages' summaries
+// (services/dataSummary.js): three short values, never the whole record.
+const DATASET_COVERAGE = (alias, prefix) => `${alias}.raw->>'time_period_coverage_start' AS ${prefix}coverage_start,
+               ${alias}.raw->>'time_period_coverage_end' AS ${prefix}coverage_end,
+               ${alias}.raw->>'frequency' AS ${prefix}frequency`;
+
 async function getDatasetByIdOrName(idOrName) {
     const result = await pool.query(`
         SELECT d.id, d.name, d.title_en, d.title_fr, d.notes_en, d.notes_fr, d.org_id,
                d.keywords_en, d.keywords_fr, d.metadata_modified, d.jurisdiction,
+               ${DATASET_COVERAGE('d', '')},
                o.name AS org_name, o.title_en AS org_title_en, o.title_fr AS org_title_fr,
                ${PROVENANCE_SELECT},
                ${PLACES_SELECT}
@@ -296,6 +304,7 @@ async function getResourceById(id, db = require('./snapshotRead').snapshotDb(), 
                   AND coalesce(s.language, '') = coalesce(r.language, '')) AS same_name_siblings,
                d.name AS dataset_name, d.title_en AS dataset_title_en, d.title_fr AS dataset_title_fr,
                d.notes_en AS dataset_notes_en, d.notes_fr AS dataset_notes_fr,
+               ${DATASET_COVERAGE('d', 'dataset_')},
                o.name AS org_name, o.title_en AS org_title_en, o.title_fr AS org_title_fr,
                ir.status AS ingest_status, ir.table_name, ir.row_count AS ingested_row_count,
                ir.byte_size AS ingested_byte_size, ir.columns AS ingested_columns,
@@ -321,6 +330,20 @@ async function getResourceById(id, db = require('./snapshotRead').snapshotDb(), 
         WHERE r.id = $1
     `, [id]);
     return result.rows[0] || null;
+}
+
+// The pinned prepared copies that are ready, for the reading of each that its
+// pages' summaries show (services/preparedSummaries.js). Only the API calls
+// it: the map worker's role cannot read pins.
+async function listPinnedCopies(db = pool) {
+    const result = await db.query(`
+        SELECT pin.resource_id, ir.ingested_at
+        FROM pinned_resources pin
+        JOIN ingested_resources ir ON ir.resource_id = pin.resource_id
+        WHERE ir.status = 'ready'
+        ORDER BY pin.resource_id
+    `);
+    return result.rows;
 }
 
 async function getOrganizationByName(name, db = pool) {
@@ -1066,6 +1089,7 @@ module.exports = {
     getDatasetByIdOrName,
     listResourcesForDataset,
     getResourceById,
+    listPinnedCopies,
     getResourceMapById,
     listOrganizations,
     getOrganizationByName,

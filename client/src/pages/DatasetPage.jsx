@@ -24,6 +24,8 @@ import ResourceBadge from '../components/ResourceBadge.jsx';
 import LoadingSpinner from '../components/LoadingSpinner.jsx';
 import Provenance from '../components/Provenance.jsx';
 import CatalogOverview from '../components/CatalogOverview.jsx';
+import DataSummary from '../components/DataSummary.jsx';
+import useDataSummary from '../hooks/useDataSummary.js';
 import LocalGuides from '../components/LocalGuides.jsx';
 import DatasetAlertSlot from '../components/DatasetAlertSlot.jsx';
 import { rememberView } from '../utils/recentlyViewed.js';
@@ -77,6 +79,8 @@ function DatasetExplorer({ idOrName }) {
   const [highlightId, setHighlightId] = useState(null);
   const navigate = useNavigate();
   const page = pageNumber(searchParams);
+  // What's in this data, on the first page: in the page's HTML on a direct visit, asked for otherwise.
+  const summary = useDataSummary('dataset', idOrName, initial ? initial.summary : undefined, { enabled: page === 1 });
   const handledHighlightRef = useRef(null);
   const openedRef = useRef(false);
   const filesHeadingRef = useRef(null);
@@ -369,6 +373,7 @@ function DatasetExplorer({ idOrName }) {
           <p className="whitespace-pre-wrap mt-3 break-words">{dataset.presentation.description[contentLang]}</p>
         </details>}
       <CatalogOverview presentation={dataset.presentation} language={contentLang} dataset />
+      {page === 1 && <DataSummary summary={summary} dataset />}
 
       <div className="flex flex-wrap gap-1.5">
         {(contentLang === 'fr' ? dataset.keywords?.fr : dataset.keywords?.en)?.map(kw => (

@@ -10,6 +10,7 @@ const { classifyResource } = require('./resourceCapabilities');
 const { plainText, collapse, truncate, resourceLanguages } = require('./catalogText');
 const facts = require('./catalogFacts');
 const indexPolicy = require('./indexPolicy');
+const summaryData = require('./dataSummary');
 const { hostedRoutes, hostedRoute, pageOverride } = require('../extensions');
 
 const SITE_URL = (process.env.SITE_URL || 'https://canquery.com').replace(/\/+$/, '');
@@ -717,6 +718,9 @@ function buildDatasetJsonLd(dataset, resources) {
         .map(place => pick(place.name_en, place.name_fr))
         .filter(Boolean);
     if (places.length) ld.spatialCoverage = Array.from(new Set(places));
+    // The span the publisher states for its data, when it is not a placeholder.
+    const span = summaryData.temporalCoverage(summaryData.coverageOf(dataset.coverage_start, dataset.coverage_end));
+    if (span) ld.temporalCoverage = span;
     const distribution = [];
     for (const resource of resources || []) {
         if (distribution.length >= 25) break;
@@ -866,6 +870,14 @@ function buildDatasetPageJsonLd(dataset, resources, pageItems, page, datasetUrl)
             }))
         }
     };
+}
+
+// A dataset page's Dataset object with the columns of its one table
+// (services/dataSummary.js variableMeasured), which the page knows once it has
+// read its summary: only a page a browser or crawler loads reads it.
+function withVariables(meta, variables) {
+    if (!Array.isArray(variables) || !variables.length || !Array.isArray(meta && meta.jsonLd)) return meta;
+    return { ...meta, jsonLd: meta.jsonLd.map(item => (item && item['@type'] === 'Dataset' ? { ...item, variableMeasured: variables } : item)) };
 }
 
 function datasetMeta(dataset, resources, { page = 1, pageItems = null } = {}) {
@@ -1387,6 +1399,7 @@ module.exports = {
     buildWebsiteJsonLd,
     buildOrganizationJsonLd,
     buildDatasetJsonLd,
+    withVariables,
     datasetDescription,
     buildBreadcrumbJsonLd,
     isGenericResourceName,

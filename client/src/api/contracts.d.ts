@@ -45,11 +45,15 @@ export interface InitialData {
   page: number | null;
   resource: ApiEnvelope<Record<string, any>>;
   rows: ApiEnvelope<Record<string, any>> | null;
+  /** What's in this data (server/services/dataSummary.js); absent from older pages. */
+  summary?: Record<string, any> | null;
 }
 
 export interface DatasetInitialData {
   dataset: ApiEnvelope<Record<string, any>>;
   guides: { en: ApiEnvelope<Record<string, any>[]>; fr: ApiEnvelope<Record<string, any>[]> };
+  /** What's in this data; undefined when the page should ask for it. */
+  summary?: Record<string, any> | null;
 }
 
 export interface GuideInitialData {

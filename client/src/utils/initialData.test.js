@@ -113,3 +113,40 @@ describe('a dataset page block', () => {
     }
   });
 });
+
+describe('the summary a page carries', () => {
+  const summary = {
+    version: 1, resource: { id: 'r1', title: { en: 'Permits', fr: 'Permis' } },
+    table: { origin: 'datastore', read_at: '2026-12-05T06:00:00.000Z', rows: 5000, columns_total: 1,
+      columns: [{ id: 'ward', label: 'Ward', type: 'number', role: null }], shape: null, preview: null, charts: null },
+    coverage: null, frequency: null, only_table: false,
+  };
+  const at = (search = '') => ({ pathname: '/datasets/roads', search });
+  const dataset = (overrides = {}) => ({ version: 1, kind: 'dataset', path: '/datasets/roads',
+    dataset: { data: { id: 'd1', name: 'roads', resources: [] } }, guides: { en: { data: [] }, fr: { data: [] } }, ...overrides });
+
+  test('is handed on when the server sent one, null when it had nothing to say', () => {
+    embed(payload({ summary }));
+    expect(takeInitialData({ id: 'r1', location: location() }).summary).toEqual(summary);
+    document.body.innerHTML = '';
+    embed(payload({ summary: null }));
+    expect(takeInitialData({ id: 'r1', location: location() }).summary).toBeNull();
+    document.body.innerHTML = '';
+    embed(dataset({ summary }));
+    expect(takeDatasetInitialData({ idOrName: 'roads', location: at() }).summary).toEqual(summary);
+  });
+
+  test('is left for the page to ask for when the block has none, or one this page cannot read', () => {
+    embed(payload());
+    expect(takeInitialData({ id: 'r1', location: location() }).summary).toBeUndefined();
+    for (const broken of [{ ...summary, version: 2 }, { ...summary, table: { ...summary.table, origin: 'file' } }, { ...summary, resource: null },
+      { version: 1, resource: null, table: null, coverage: null, frequency: null }, { ...summary, coverage: { start: '2011' } }]) {
+      document.body.innerHTML = '';
+      embed(payload({ summary: broken }));
+      expect(takeInitialData({ id: 'r1', location: location() }).summary).toBeUndefined();
+    }
+    document.body.innerHTML = '';
+    embed(dataset());
+    expect(takeDatasetInitialData({ idOrName: 'roads', location: at() }).summary).toBeUndefined();
+  });
+});

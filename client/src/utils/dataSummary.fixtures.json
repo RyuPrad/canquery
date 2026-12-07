@@ -1,0 +1,233 @@
+[
+  {
+    "name": "a live table with its size, the publisher's span and frequency",
+    "summary": {
+      "version": 1,
+      "resource": {
+        "id": "r1",
+        "title": {
+          "en": "Building permits",
+          "fr": "Permis de construire"
+        }
+      },
+      "table": {
+        "origin": "datastore",
+        "read_at": "2026-12-05T06:07:00.000Z",
+        "rows": 13456,
+        "columns_total": 12,
+        "columns": [
+          {
+            "id": "STREET_NAME",
+            "label": "Street name",
+            "type": "text",
+            "role": null
+          }
+        ],
+        "shape": null,
+        "preview": [
+          [
+            "KING ST W"
+          ]
+        ],
+        "charts": null
+      },
+      "coverage": {
+        "start": "2011-01-01",
+        "end": "2025-12-31"
+      },
+      "frequency": "P1Y",
+      "only_table": true
+    },
+    "en": [
+      "When CanQuery read it on 2026-12-05, the publisher’s live table had 13,456 rows and 12 columns.",
+      "The publisher says the data covers 2011 to 2025.",
+      "Update frequency stated by the publisher: yearly."
+    ]
+  },
+  {
+    "name": "a live table whose portal gives no row count",
+    "summary": {
+      "version": 1,
+      "resource": {
+        "id": "r2",
+        "title": {
+          "en": "Wards",
+          "fr": "Quartiers"
+        }
+      },
+      "table": {
+        "origin": "datastore",
+        "read_at": "2026-11-30T23:59:59.000Z",
+        "rows": null,
+        "columns_total": 1,
+        "columns": [
+          {
+            "id": "ward",
+            "label": "ward",
+            "type": null,
+            "role": null
+          }
+        ],
+        "shape": null,
+        "preview": null,
+        "charts": null
+      },
+      "coverage": null,
+      "frequency": null,
+      "only_table": false
+    },
+    "en": [
+      "When CanQuery read it on 2026-11-30, the publisher’s live table had 1 column."
+    ]
+  },
+  {
+    "name": "a prepared copy of one row with its shape and a stated span in days",
+    "summary": {
+      "version": 1,
+      "resource": {
+        "id": "r3",
+        "title": {
+          "en": "Key ratios",
+          "fr": "Ratios clés"
+        }
+      },
+      "table": {
+        "origin": "prepared",
+        "read_at": "2026-10-01T12:00:00.000Z",
+        "rows": 1,
+        "columns_total": 3,
+        "columns": [
+          {
+            "id": "a",
+            "label": "A",
+            "type": "number",
+            "role": "measure"
+          }
+        ],
+        "shape": "records",
+        "preview": null,
+        "charts": null
+      },
+      "coverage": {
+        "start": "2018-04-01",
+        "end": "2023-03-31"
+      },
+      "frequency": "not_planned",
+      "only_table": false
+    },
+    "en": [
+      "CanQuery’s prepared copy of this file has 1 row and 3 columns.",
+      "CanQuery prepared it on 2026-10-01.",
+      "CanQuery reads it as a table of records, one per row.",
+      "The publisher says the data covers 2018-04-01 to 2023-03-31.",
+      "Update frequency stated by the publisher: no further updates planned."
+    ]
+  },
+  {
+    "name": "a record whose span is one whole year",
+    "summary": {
+      "version": 1,
+      "resource": null,
+      "table": null,
+      "coverage": {
+        "start": "2024-01-01",
+        "end": "2024-12-31"
+      },
+      "frequency": null,
+      "only_table": false
+    },
+    "en": [
+      "The publisher says the data covers the year 2024."
+    ]
+  },
+  {
+    "name": "a record with a span that has no end and an update frequency",
+    "summary": {
+      "version": 1,
+      "resource": null,
+      "table": null,
+      "coverage": {
+        "start": "2011-01-01",
+        "end": null
+      },
+      "frequency": "as_needed",
+      "only_table": false
+    },
+    "en": [
+      "The publisher says the data covers 2011 onward.",
+      "Update frequency stated by the publisher: as needed."
+    ]
+  },
+  {
+    "name": "a prepared copy with no row count and an unknown shape",
+    "summary": {
+      "version": 1,
+      "resource": {
+        "id": "r4",
+        "title": {
+          "en": "x",
+          "fr": "x"
+        }
+      },
+      "table": {
+        "origin": "prepared",
+        "read_at": "2026-10-02T00:00:00.000Z",
+        "rows": null,
+        "columns_total": 2,
+        "columns": [
+          {
+            "id": "a",
+            "label": "A",
+            "type": "text",
+            "role": null
+          }
+        ],
+        "shape": "mystery",
+        "preview": null,
+        "charts": null
+      },
+      "coverage": null,
+      "frequency": "P4Y",
+      "only_table": false
+    },
+    "en": [
+      "CanQuery prepared it on 2026-10-02."
+    ]
+  },
+  {
+    "name": "a live table read on no known day, whose portal gives its size",
+    "summary": {
+      "version": 1,
+      "resource": {
+        "id": "r5",
+        "title": {
+          "en": "Trees",
+          "fr": "Arbres"
+        }
+      },
+      "table": {
+        "origin": "datastore",
+        "read_at": null,
+        "rows": 2,
+        "columns_total": 3,
+        "columns": [
+          {
+            "id": "a",
+            "label": "A",
+            "type": "text",
+            "role": null
+          }
+        ],
+        "shape": null,
+        "preview": null,
+        "charts": null
+      },
+      "coverage": null,
+      "frequency": null,
+      "only_table": false
+    },
+    "en": [
+      "The publisher’s live table has 2 rows and 3 columns."
+    ]
+  }
+]
