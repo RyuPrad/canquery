@@ -1,42 +1,46 @@
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n.jsx';
-import MiniChart from './charts/MiniChart.jsx';
-import { cardView, chartRecords, chartSubtitle, chartSummary, chartTitle, miniChartOf } from './charts/chartText.js';
+import { chartRecords, chartSubtitle, chartTitle } from './charts/chartText.js';
 import { fmtInt, fmtNum, humanize } from './charts/theme.js';
 import { columnsCaption, roleText, summaryChart, summarySentences, typeText, uniformType } from '../utils/dataSummary.js';
 
-// One chart the engine drew from the whole prepared table: its drawing and
-// its figures, which the server's HTML lists the same way.
+// One chart the engine drew from the whole prepared table, as a table of its
+// points with a bar for each: every point, as the server's HTML lists them.
 function SummaryChart({ chart }) {
   const { t, lang } = useLang();
   const headingId = useId();
-  const mini = miniChartOf(cardView(chart), t);
   const subtitle = chartSubtitle(chart, t, lang);
   const records = chartRecords(chart, t, lang);
+  const values = records.map((row) => row.value).filter((value) => typeof value === 'number' && Number.isFinite(value));
+  const largest = Math.max(0, ...values);
+  const bars = values.length > 0 && largest > 0 && values.every((value) => value >= 0);
+  const count = chart.y.agg === 'count';
   return (
     <figure className="space-y-2" data-cq-summary-chart={chart.kind} aria-labelledby={headingId}>
       <figcaption id={headingId} className="text-sm">
-        {t('summary.chart')}: <strong>{chartTitle(chart, t)}</strong>
+        {t('summary.chart')} <strong>{chartTitle(chart, t)}</strong>
         {subtitle && <span className="text-base-content/60"> · {subtitle}</span>}
       </figcaption>
-      <div className="max-w-md">
-        <MiniChart kind={mini.kind} points={mini.points} context={mini.context} animate={false} />
-      </div>
-      <p className="sr-only">{chartSummary(chart, t, lang)}</p>
       <div className="overflow-x-auto">
-        <table className="table table-xs w-auto">
+        <table className="table table-xs w-full max-w-2xl">
           <thead>
             <tr>
               <th scope="col">{humanize(chart.x.label || '')}</th>
-              <th scope="col">{t(chart.y.agg === 'count' ? 'summary.chart_records' : 'summary.chart_value')}</th>
+              <th scope="col" className="text-right">{t(count ? 'summary.chart_records' : 'summary.chart_value')}</th>
+              {bars && <td aria-hidden="true" className="w-1/2" />}
             </tr>
           </thead>
           <tbody>
             {records.map((row, index) => (
               <tr key={index}>
-                <th scope="row" className="font-normal">{row.key}</th>
-                <td>{row.value === null ? '' : chart.y.agg === 'count' ? fmtInt(row.value, lang) : fmtNum(row.value, lang)}</td>
+                <th scope="row" className="font-normal break-words">{row.key}</th>
+                <td className="text-right tabular-nums">{row.value === null ? '' : count ? fmtInt(row.value, lang) : fmtNum(row.value, lang)}</td>
+                {bars && (
+                  <td aria-hidden="true">
+                    {row.value !== null && <div className="h-2 rounded bg-primary/70" style={{ width: (row.value / largest) * 100 + '%' }} />}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -88,7 +92,7 @@ export default function DataSummary({ summary, dataset = false }) {
             <tbody>
               {table.columns.map((column) => (
                 <tr key={column.id}>
-                  <th scope="row" className="font-normal break-all">{column.label || column.id}</th>
+                  <th scope="row" className="font-normal break-words">{column.label || column.id}</th>
                   {types && <td>{typeText(column.type, t)}</td>}
                   {roles && <td>{roleText(column.role, t) || ''}</td>}
                 </tr>

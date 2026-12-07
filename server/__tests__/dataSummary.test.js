@@ -174,6 +174,11 @@ describe('the words of a summary', () => {
         expect(summary.chartSubtitle(line)).toBe('2020 – 2021 · $');
         expect(line.points.map(point => summary.chartPoint(point, line))).toEqual([{ label: '2020', value: '1,500.46' }, { label: '2021', value: '250K' }]);
         expect(summary.chartPoint({ blank: true, value: 3 }, chart())).toEqual({ label: 'Not recorded', value: '3' });
+        // A period with no figure keeps its place, empty, as the application lists it.
+        const gap = { ...line, points: [{ start: '2020-01-01', value: 1 }, { start: '2022-01-01', value: 3 }],
+            time: { first: '2020-01-01', last: '2022-01-01', grain: 'year', missing: ['2021-01-01'] } };
+        expect(summary.chartTableRows(gap)).toEqual([['2020', '1'], ['2021', null], ['2022', '3']]);
+        expect(summary.chartTableRows(chart())).toEqual([['Ontario', '1,234'], ['Quebec', '987'], ['Not recorded', '3']]);
     });
 });
 

@@ -1463,8 +1463,8 @@ describe('what is in the data, on resource and dataset pages', () => {
             'The publisher says the data covers 2011 to 2025. Update frequency stated by the publisher: yearly.</p>');
         expect(html).toContain('<tr><th scope="row">Street &lt;name&gt;</th><td>Text</td></tr>');
         expect(res.text.indexOf('data-cq-summary=')).toBeLessThan(res.text.indexOf('data-cq-sample='));
-        // A live table's size joins the page's facts.
-        expect(res.text).toContain('<div><dt>Rows</dt><dd>5,000</dd></div><div><dt>Fields</dt><dd>4</dd></div>');
+        // A live table's size is said once, in the summary: a longer list of facts would move the page when the web font arrives.
+        expect(res.text).not.toContain('<dt>Rows</dt>');
         const payload = readInitial(res.text);
         expect(payload.summary).toMatchObject({ version: 1, resource: { id: 'r1' }, table: { origin: 'datastore', rows: 5000, columns_total: 4 },
             coverage: { start: '2011-01-01', end: '2025-12-31' }, frequency: 'P1Y' });

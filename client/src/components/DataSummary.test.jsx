@@ -41,6 +41,20 @@ describe('what is in the data', () => {
     expect(figure).toHaveTextContent('A chart CanQuery drew from the whole table: Records by Province name · 3 groups');
     expect(within(figure).getByRole('rowheader', { name: 'Not recorded' }).closest('tr')).toHaveTextContent('Not recorded3');
     expect(within(figure).getByRole('rowheader', { name: 'Ontario' }).closest('tr')).toHaveTextContent('1,234');
+    // Every point has a bar, its length in proportion to the largest.
+    const bars = [...figure.querySelectorAll('tbody div')].map((bar) => bar.style.width);
+    expect(bars).toEqual(['100%', (987 / 1234) * 100 + '%', (3 / 1234) * 100 + '%']);
+  });
+
+  test('draws no bars for figures below zero, and leaves a period without a figure empty', () => {
+    language = 'en';
+    const line = { ...chart, kind: 'line', x: { type: 'time', grain: 'year', label: 'Year' }, y: { agg: 'sum', label: 'net', column: 'net' },
+      points: [{ start: '2020-01-01', value: -5 }, { start: '2022-01-01', value: 7 }],
+      time: { first: '2020-01-01', last: '2022-01-01', grain: 'year', missing: ['2021-01-01'] }, scope: { complete: true, groups_total: 3, groups_shown: 2 } };
+    const { container } = show(summary({ table: { ...summary().table, charts: { en: line, fr: null } } }));
+    const figure = container.querySelector('figure');
+    expect([...figure.querySelectorAll('tbody tr')].map((row) => row.textContent)).toEqual(['2020-5', '2021', '20227']);
+    expect(figure.querySelectorAll('tbody div')).toHaveLength(0);
   });
 
   test('names its file and shows its first rows on a dataset page, in French', () => {

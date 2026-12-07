@@ -41,8 +41,8 @@ function chartHtml(chart) {
     const subtitle = words.chartSubtitle(chart);
     const head = [words.cut(words.humanize(chart.x.label || ''), 120),
         words.TEXT[chart.y.agg === 'count' ? 'summary.chart_records' : 'summary.chart_value']];
-    const rows = chart.points.map(point => { const shown = words.chartPoint(point, chart); return [shown.label, shown.value]; });
-    return '<figure data-cq-summary-chart="' + esc(chart.kind) + '"><figcaption>' + esc(words.TEXT['summary.chart']) + ': <strong>' +
+    const rows = words.chartTableRows(chart);
+    return '<figure data-cq-summary-chart="' + esc(chart.kind) + '"><figcaption>' + esc(words.TEXT['summary.chart']) + ' <strong>' +
         esc(words.chartTitle(chart)) + '</strong>' + (subtitle ? ' · ' + esc(subtitle) : '') + '</figcaption>' + tableHtml('', head, rows) + '</figure>';
 }
 

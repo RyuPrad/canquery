@@ -263,10 +263,9 @@ function resourceSnapshot(resource, { sample = null, summary = null } = {}) {
     const organization = seo.plainText(resource.org_title_en) || seo.plainText(resource.org_title_fr);
     const capability = classifyResource(resource).capability;
     const info = catalogFacts.resourceFacts(resource);
-    // A live table's size comes from its summary: the catalogue records only a prepared copy's.
+    // A live table's size is in its summary's first sentence. It is not added to the facts: a longer
+    // list re-wraps when the web font arrives, and moves the page while this HTML is on screen.
     const table = summary && summary.table;
-    const rows = info.rows != null ? info.rows : table && table.origin === 'datastore' ? table.rows : null;
-    const fields = info.fields != null ? info.fields : table && table.origin === 'datastore' ? table.columns_total : null;
     const links = [];
     if (organization && resource.org_name) {
         links.push({ path: '/organizations/' + encodeURIComponent(resource.org_name), label: organization });
@@ -294,8 +293,8 @@ function resourceSnapshot(resource, { sample = null, summary = null } = {}) {
         facts: [
             { label: 'Format', value: resource.format || 'File' },
             { label: 'Access', value: catalogFacts.accessLabel(capability, { mapped: info.mapped }) },
-            rows != null ? { label: 'Rows', value: catalogFacts.formatCount(rows) } : null,
-            fields != null ? { label: 'Fields', value: catalogFacts.formatCount(fields) } : null,
+            info.rows != null ? { label: 'Rows', value: catalogFacts.formatCount(info.rows) } : null,
+            info.fields != null ? { label: 'Fields', value: catalogFacts.formatCount(info.fields) } : null,
             resource.size_bytes ? { label: 'Size', value: Number(resource.size_bytes).toLocaleString('en-CA') + ' bytes' } : null,
             resource.last_modified ? { label: 'Publisher-reported update', value: new Date(resource.last_modified).toLocaleDateString('en-CA') } : null
         ],

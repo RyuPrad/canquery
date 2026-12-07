@@ -300,7 +300,7 @@ const TEXT = {
     'summary.type.other': 'Other',
     'summary.type.unknown': 'Not recorded',
     'summary.first_rows': 'Its first rows',
-    'summary.chart': 'A chart CanQuery drew from the whole table',
+    'summary.chart': 'A chart CanQuery drew from the whole table:',
     'summary.chart_value': 'Value',
     'summary.chart_records': 'Records',
     // The chart engine's words the summary reuses, as the Chart tab says them.
@@ -461,8 +461,18 @@ function chartPoint(point, chart) {
     return { label, value: chart.y.agg === 'count' ? fmtInt(point.value) : fmtNum(point.value) };
 }
 
+// The chart's rows in order, each period with no figure in its place with an empty
+// value, as the application lists them (chartText.js chartRows).
+function chartTableRows(chart) {
+    const missing = chart.x.type === 'time' && chart.time && Array.isArray(chart.time.missing) ? chart.time.missing.filter(start => typeof start === 'string') : [];
+    const rows = chart.points.map(point => ({ start: typeof point.start === 'string' ? point.start : null, shown: chartPoint(point, chart) }));
+    if (!missing.length) return rows.map(row => [row.shown.label, row.shown.value]);
+    return [...rows, ...missing.map(start => ({ start, shown: { label: fmtPeriod(start, chart.x.grain), value: null } }))]
+        .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0)).map(row => [row.shown.label, row.shown.value]);
+}
+
 module.exports = {
     SUMMARY_VERSION, MAX_COLUMNS, PREVIEW_ROWS, PREVIEW_COLUMNS, PREVIEW_CELL_CHARS, CHART_POINTS, SUMMARY_BYTES, COLUMN_TYPES, SHAPES, FREQUENCIES, TEXT,
     columnType, sampleTable, preparedTable, summaryChart, coverageOf, frequencyOf, buildSummary, temporalCoverage, variableMeasured,
-    summarySentences, columnsCaption, uniformType, typeText, roleText, chartTitle, chartSubtitle, chartPoint, humanize, cut
+    summarySentences, columnsCaption, uniformType, typeText, roleText, chartTitle, chartSubtitle, chartPoint, chartTableRows, humanize, cut
 };
