@@ -26,6 +26,7 @@ function loadApp(env = {}) {
 describe('settings the API refuses to start with', () => {
     test('it starts with none of them set, and with each one set properly', () => {
         expect(loadApp()).toBeNull();
+        expect(loadApp({ ADSENSE_CLIENT: 'obsolete-setting' })).toBeNull();
         expect(loadApp({ INDEXNOW_KEY: '0123456789abcdef0123456789abcdef', INDEX_POLICY_SINCE: '2026-11-16T07:59:59Z',
             INDEX_POLICY_ENGINES: 'google' })).toBeNull();
         expect(loadApp({ INDEX_POLICY_ENGINES: ' all ' })).toBeNull();
@@ -35,8 +36,7 @@ describe('settings the API refuses to start with', () => {
         ['INDEX_POLICY_ENGINES', 'bing', 'INDEX_POLICY_ENGINES must be all or google'],
         ['INDEX_POLICY_ENGINES', 'Google', 'INDEX_POLICY_ENGINES must be all or google'],
         ['INDEX_POLICY_SINCE', 'yesterday', 'INDEX_POLICY_SINCE must be a UTC time'],
-        ['INDEXNOW_KEY', 'short', 'INDEXNOW_KEY must be 8 to 128 letters, digits or hyphens'],
-        ['ADSENSE_CLIENT', 'pub-123', 'ADSENSE_CLIENT must be "ca-pub-" followed by 16 digits']
+        ['INDEXNOW_KEY', 'short', 'INDEXNOW_KEY must be 8 to 128 letters, digits or hyphens']
     ])('%s=%s stops it', (name, value, message) => {
         const error = loadApp({ [name]: value });
         expect(error).toBeInstanceOf(Error);

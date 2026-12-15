@@ -36,6 +36,7 @@ import ResourceBadge from '../components/ResourceBadge.jsx';
 import Provenance from '../components/Provenance.jsx';
 import CatalogOverview from '../components/CatalogOverview.jsx';
 import DataSummary from '../components/DataSummary.jsx';
+import MapGuide from '../components/MapGuide.jsx';
 import useDataSummary from '../hooks/useDataSummary.js';
 import LocalGuides from '../components/LocalGuides.jsx';
 import DatasetAlertSlot from '../components/DatasetAlertSlot.jsx';
@@ -180,6 +181,7 @@ function ResourceExplorer({ id, navigationKey }) {
       path: '/resources/' + encodeURIComponent(resource.id)
     });
   }, [viewedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mapGuide = resource?.map && resource.presentation?.map_guide;
   const {
     q,
     setQ,
@@ -191,10 +193,11 @@ function ResourceExplorer({ id, navigationKey }) {
     page,
     setPage,
     view,
+    implicitView,
     setView,
     debouncedQ,
     debouncedFilters
-  } = useResourceUrl(navigationKey);
+  } = useResourceUrl(navigationKey, resource ? (mapGuide ? 'map' : 'table') : null);
   // A CSV's first rows, read from the start of the publisher's file.
   const { preview, failed: previewFailed } = useResourcePreview({
     id,
@@ -334,6 +337,7 @@ function ResourceExplorer({ id, navigationKey }) {
     id,
     resource,
     view,
+    implicitView,
     debouncedQ,
     debouncedFilters,
     sort,
@@ -409,6 +413,12 @@ function ResourceExplorer({ id, navigationKey }) {
     },
     [id, page, view, setPage]
   );
+
+  const mapTabRef = useRef(null);
+  const showMap = () => {
+    track('resource_view', { resource_id: id, view: 'map' });
+    setView('map');
+  };
 
   // Another page, sort, search or filter shows its rows from the first one:
   // once they are drawn the table box scrolls back to its top and keeps its
@@ -496,6 +506,29 @@ function ResourceExplorer({ id, navigationKey }) {
     );
   }
 
+  const overview = (
+    <CatalogOverview
+      presentation={resource.presentation}
+      hideFields={Boolean(summary?.table?.columns?.length)}
+    />
+  );
+  // On guided maps keep the map controls next to the directions, even when
+  // this file also has a prepared table and an alert box.
+  const datasetInfo = (
+    <>
+      <DataSummary summary={summary} />
+      <DatasetHubLink datasetId={resource.dataset?.id} />
+      {resource.dataset?.id && (
+        <DatasetAlertSlot
+          datasetId={resource.dataset.id}
+          datasetTitle={
+            resource.dataset.title?.[lang] || resource.dataset.title?.en || resource.dataset.name
+          }
+          variant="resource"
+        />
+      )}
+    </>
+  );
   const downloadOnly = fileOnly || (view === 'table' && dataError instanceof FileOnlyError);
   const downloadOnlyUrl = fileOnly ? resource.url : dataError?.download_url;
   const display = resourceViewState({
@@ -717,28 +750,45 @@ function ResourceExplorer({ id, navigationKey }) {
             </p>
           )}
           <Provenance provenance={resource.provenance} compact />
-          {resource.presentation?.context?.[lang] && (
-            <p className="max-w-3xl whitespace-pre-wrap break-words text-base-content/70">
-              {resource.presentation.context[lang]}
-            </p>
+          {mapGuide ? (
+            <>
+              <p className="max-w-3xl text-base-content/80">
+                {resource.presentation.summary?.[lang]}
+              </p>
+              <MapGuide
+                guide={mapGuide}
+                active={view === 'map'}
+                onOpen={() => {
+                  if (view !== 'map') showMap();
+                  requestAnimationFrame(() => {
+                    mapTabRef.current?.focus({ preventScroll: true });
+                    mapTabRef.current?.scrollIntoView({ block: 'start' });
+                  });
+                }}
+              />
+              <details>
+                <summary className="cursor-pointer text-sm font-medium py-2">
+                  {t('map.guide_details')}
+                </summary>
+                {resource.presentation.context?.[lang] && (
+                  <p className="max-w-3xl whitespace-pre-wrap wrap-anywhere text-base-content/70">
+                    {resource.presentation.context[lang]}
+                  </p>
+                )}
+                {overview}
+              </details>
+            </>
+          ) : (
+            <>
+              {resource.presentation?.context?.[lang] && (
+                <p className="max-w-3xl whitespace-pre-wrap break-words text-base-content/70">
+                  {resource.presentation.context[lang]}
+                </p>
+              )}
+              {overview}
+            </>
           )}
-          <CatalogOverview
-            presentation={resource.presentation}
-            hideFields={Boolean(summary?.table?.columns?.length)}
-          />
-          <DataSummary summary={summary} />
-          <DatasetHubLink datasetId={resource.dataset?.id} />
-          {resource.dataset?.id && (
-            <DatasetAlertSlot
-              datasetId={resource.dataset.id}
-              datasetTitle={
-                resource.dataset.title?.[lang] ||
-                resource.dataset.title?.en ||
-                resource.dataset.name
-              }
-              variant="resource"
-            />
-          )}
+          {!mapGuide && datasetInfo}
         </div>
       )}
 
@@ -898,12 +948,10 @@ function ResourceExplorer({ id, navigationKey }) {
           </button>
           {resource.map && (
             <button
-              className={'cq-seg-btn' + (view === 'map' ? ' cq-seg-active' : '')}
+              ref={mapTabRef}
+              className={'cq-seg-btn scroll-mt-24' + (view === 'map' ? ' cq-seg-active' : '')}
               aria-pressed={view === 'map'}
-              onClick={() => {
-                track('resource_view', { resource_id: id, view: 'map' });
-                setView('map');
-              }}
+              onClick={showMap}
             >
               <MapIcon size={13} />
               {t('places.map')}
@@ -927,7 +975,12 @@ function ResourceExplorer({ id, navigationKey }) {
         {display === 'map' || display === 'map-loading' ? (
           display === 'map' ? (
             <Suspense fallback={<div className="cq-skel h-[560px] rounded-xl" />}>
-              <MapPanel resourceId={id} map={resource.map} />
+              <MapPanel
+                resourceId={id}
+                map={resource.map}
+                places={resource.places}
+                guideFields={mapGuide?.fields}
+              />
             </Suspense>
           ) : (
             <LoadingSpinner label={t('map.loading')} />
@@ -1005,6 +1058,7 @@ function ResourceExplorer({ id, navigationKey }) {
           <LoadingSpinner label={t('resource.querying')} />
         )}
       </div>
+      {mapGuide && datasetInfo}
       {resource?.dataset?.id && <LocalGuides dataset={resource.dataset.id} />}
     </div>
   );

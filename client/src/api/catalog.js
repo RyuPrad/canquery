@@ -146,8 +146,8 @@ export async function fetchAllPlaces() {
   return { data, pagination: { nextCursor: null } };
 }
 
-export function fetchPlace(idOrSlug) {
-  return getJSON('/web-api/v1/places/' + encodeURIComponent(idOrSlug));
+export function fetchPlace(idOrSlug, { signal } = {}) {
+  return getJSON('/web-api/v1/places/' + encodeURIComponent(idOrSlug), undefined, { signal });
 }
 
 export function fetchSources({ place } = {}, options) {

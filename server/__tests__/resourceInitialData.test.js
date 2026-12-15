@@ -27,6 +27,15 @@ test('only the unfiltered table view asks for embedded rows', () => {
     }
 });
 
+test('a guided map skips the table read on a plain visit and respects table links', async () => {
+    const overrides = { resourceDetail: () => ({ id: row.id, presentation: { map_guide: {} } }) };
+    const open = search => resourceInitialData(row, { path: '/resources/r1', params: params(search) }, overrides);
+    expect((await open('utm_source=city')).rows).toBeNull();
+    expect(queryService.queryResource).not.toHaveBeenCalled();
+    expect((await open('view=table')).rows.data.total).toBe(1);
+    expect((await open('page=3')).page).toBe(3);
+});
+
 test('the page index follows the browser rules and the offset ceiling', () => {
     expect(pageIndex(params(''), 10000)).toBe(0);
     expect(pageIndex(params('page=3'), 10000)).toBe(3);

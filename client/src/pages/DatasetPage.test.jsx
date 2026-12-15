@@ -51,6 +51,21 @@ beforeEach(() => {
 });
 
 describe('DatasetPage ingestion', () => {
+  test('wraps a long publisher URL in the summary, including fallback notes', async () => {
+    const env = datasetEnvelope('datastore');
+    env.data.notes.en = 'See https://example.test/' + 'x'.repeat(120);
+    localStorage.setItem('cq-lang', 'fr');
+    fetchDataset.mockReset().mockResolvedValue(env);
+    render(
+      <LangProvider>
+        <MemoryRouter initialEntries={['/datasets/dataset-a']}>
+          <Routes><Route path="/datasets/:idOrName" element={<DatasetPage />} /></Routes>
+        </MemoryRouter>
+      </LangProvider>
+    );
+    expect(await screen.findByText(env.data.notes.en)).toHaveClass('break-words');
+  });
+
   test('links the publisher to its canonical organization page', async () => {
     const env = datasetEnvelope('datastore');
     env.data.organization = { name: 'city-works', title: { en: 'City Works', fr: null } };
@@ -129,7 +144,8 @@ describe('DatasetPage ingestion', () => {
 
     const mapLink = await screen.findByRole('link', { name: 'Map' });
     expect(mapLink).toHaveAttribute('href', '/resources/resource-a?view=map');
-    expect(screen.getByRole('link', { name: 'Explore data' })).toHaveAttribute('href', '/resources/resource-a');
+    expect(screen.getByRole('link', { name: 'Explore data' })).toHaveAttribute('href', '/resources/resource-a?view=table');
+    expect(screen.getByRole('link', { name: 'Resource A' })).toHaveAttribute('href', '/resources/resource-a');
   });
 
   test('lists unprepared resources without admitting jobs or polling them', async () => {

@@ -2,6 +2,7 @@ jest.mock('../db/pool', () => ({ query: jest.fn() }));
 
 const pool = require('../db/pool');
 const queries = require('../db/catalogReadQueries');
+const { mapGuideCriteria } = require('../config/mapGuides');
 const { ingestLimits } = require('../config/ingest');
 
 beforeEach(() => jest.clearAllMocks());
@@ -15,8 +16,8 @@ const expectDataBearing = sql => {
     expect(sql).toContain('FROM resources r');
     expect(sql).toContain('JOIN datasets d ON d.id = r.dataset_id');
     expect(sql).toContain('r.datastore_active');
-    expect(sql).toContain("ir.resource_id = r.id AND ir.status = 'ready'");
-    expect(sql).toContain('FROM resource_maps rm WHERE rm.resource_id = r.id');
+    expect(sql).toContain("r.id IN (SELECT ir.resource_id FROM ingested_resources ir WHERE ir.status = 'ready')");
+    expect(sql).toContain('r.id IN (SELECT rm.resource_id FROM resource_maps rm)');
     expect(sql).toContain("r.format IN ('CSV', 'XLSX', 'XLS')");
     expect(sql).toContain("split_part(coalesce(r.url, ''), '?', 1) ~* '\\.zip$'");
     expect(sql).toContain("CASE WHEN r.format = 'CSV' THEN $1::bigint ELSE $2::bigint END");
@@ -28,11 +29,14 @@ const expectDataBearing = sql => {
 };
 
 // The index policy in SQL (services/indexPolicy.js is its JavaScript twin): a
-// live DataStore table, or a prepared copy that is ready and pinned.
+// live DataStore table, or a ready pinned copy or a reviewed map.
 const expectIndexableResource = sql => {
     expect(sql).toContain('FROM resources r');
     expect(sql).toContain('JOIN datasets d ON d.id = r.dataset_id');
     expect(sql).toContain('r.id IN (');
+    expect(sql).toContain('m.fields @> g.fields');
+    expect(sql).toContain('reviewed_maps AS MATERIALIZED');
+    expect(sql).toContain('UNION SELECT id FROM reviewed_maps');
     expect(sql).toContain('SELECT tr.id FROM resources tr WHERE tr.datastore_active');
     expect(sql).toContain('JOIN pinned_resources tp ON tp.resource_id = ti.resource_id');
     expect(sql).toContain("WHERE ti.status = 'ready'");
@@ -64,10 +68,11 @@ describe('resource sitemap queries', () => {
         await expect(queries.countSitemapResources()).resolves.toBe(13);
         const [countSql, countParams] = pool.query.mock.calls[0];
         expectIndexableResource(countSql);
-        // Files CanQuery could prepare, and maps, are no longer listed.
-        expect(countSql).not.toContain('resource_maps');
+        // A map alone is insufficient. Only reviewed layers can qualify this way.
+        expect(countSql).toContain('jsonb_to_recordset($1::jsonb)');
+        expect(countSql).toContain('JOIN resource_maps m ON m.resource_id = file.id');
         expect(countSql).not.toContain("r.format IN ('CSV', 'XLSX', 'XLS')");
-        expect(countParams).toBeUndefined();
+        expect(countParams).toEqual([mapGuideCriteria]);
 
         const rows = [{ id: 'r1', lastmod: '2026-08-27T00:00:00Z' }];
         pool.query.mockResolvedValue({ rows });
@@ -76,9 +81,9 @@ describe('resource sitemap queries', () => {
         expectIndexableResource(sql);
         // Dated by its own change, or by the pinned copy that made the page indexable when that is newer.
         expectResourcePinDate(sql);
-        expect(sql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed), now()) AS lastmod');
+        expect(sql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed, guide.reviewed), now()) AS lastmod');
         expect(sql).toContain('ORDER BY r.id LIMIT $1 OFFSET $2');
-        expect(params).toEqual([25000, 50000]);
+        expect(params).toEqual([25000, 50000, mapGuideCriteria]);
     });
 
     it('counts and lists only the dataset pages a search engine may index, with the guide and hub ids', async () => {
@@ -109,8 +114,8 @@ describe('resource sitemap queries', () => {
         expect(sql).toContain('(row_number() OVER (ORDER BY r.id) - 1) / $1 + 1 AS chunk');
         // A chunk is dated like its entries.
         expectResourcePinDate(sql);
-        expect(sql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed), now()) AS lastmod');
-        expect(params).toEqual([25000]);
+        expect(sql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed, guide.reviewed), now()) AS lastmod');
+        expect(params).toEqual([25000, mapGuideCriteria]);
 
         await queries.listDatasetSitemapChunkLastmods({ pageSize: 25000, ids: ['d9'] });
         const [datasetSql, datasetParams] = pool.query.mock.calls[1];
@@ -138,8 +143,8 @@ describe('resource sitemap queries', () => {
         const [resourceSql, resourceParams] = pool.query.mock.calls[1];
         expectIndexableResource(resourceSql);
         expectResourcePinDate(resourceSql);
-        expect(resourceSql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed), now()) > $1');
-        expect(resourceParams).toEqual([since, until, 50001]);
+        expect(resourceSql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed, guide.reviewed), now()) > $1');
+        expect(resourceParams).toEqual([since, until, 50001, mapGuideCriteria]);
     });
 
     it('reads every dataset page and every data-bearing file page changed in a window, for engines the policy does not speak to', async () => {
@@ -160,10 +165,10 @@ describe('resource sitemap queries', () => {
         // A file page that carries data; a download-only page is noindex for every engine and is never sent.
         expectDataBearing(resourceSql);
         expect(resourceSql).not.toContain('pinned_resources');
-        expect(resourceSql).toContain('LEAST(COALESCE(r.last_modified, d.metadata_modified), now()) > $5');
-        expect(resourceSql).toContain('LEAST(COALESCE(r.last_modified, d.metadata_modified), now()) <= $6');
+        expect(resourceSql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), guide.reviewed), now()) > $5');
+        expect(resourceSql).toContain('LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), guide.reviewed), now()) <= $6');
         expect(resourceSql).toContain('ORDER BY r.id LIMIT $7');
-        expect(resourceParams).toEqual([...caps(), since, until, 50001]);
+        expect(resourceParams).toEqual([...caps(), since, until, 50001, mapGuideCriteria]);
     });
 
     it('lists every page the index policy turned noindex, dated by the policy and never in the future', async () => {
@@ -183,10 +188,10 @@ describe('resource sitemap queries', () => {
         // Data-bearing pages that are not indexable: download-only pages have their own list.
         expectDataBearing(sql);
         expectIndexableResource(sql);
-        expect(sql).toMatch(/\)\)\) AND \(r\.id IN \([\s\S]*\)\) IS NOT TRUE/);
+        expect(sql).toMatch(/\)\)\) AND \(r\.id IN \([\s\S]*UNION SELECT id FROM reviewed_maps\)\) IS NOT TRUE/);
         expect(sql).toContain(NOINDEX_LASTMOD('$5'));
         expect(sql).toContain('ORDER BY r.id LIMIT $6');
-        expect(params).toEqual([...caps(), '2026-11-16T07:59:59Z', 200000]);
+        expect(params).toEqual([...caps(), '2026-11-16T07:59:59Z', 200000, mapGuideCriteria]);
     });
 
     it('lists the noindex resource pages Google showed in the recent Search Console data, by scope', async () => {
@@ -214,8 +219,8 @@ describe('resource sitemap queries', () => {
         await queries.listNoindexResourceSitemap({ ...args, since: '2026-11-16T07:59:59Z', scope: 'policy' });
         const [policySql, policyParams] = pool.query.mock.calls[1];
         expectIndexableResource(policySql);
-        expect(policySql).toMatch(/\)\)\) AND \(r\.id IN \([\s\S]*\)\) IS NOT TRUE/);
-        expect(policyParams).toEqual([...caps(), 'https://canquery.com/resources/', 28, '2026-11-16T07:59:59Z', 50000]);
+        expect(policySql).toMatch(/\)\)\) AND \(r\.id IN \([\s\S]*UNION SELECT id FROM reviewed_maps\)\) IS NOT TRUE/);
+        expect(policyParams).toEqual([...caps(), 'https://canquery.com/resources/', 28, '2026-11-16T07:59:59Z', 50000, mapGuideCriteria]);
         await expect(queries.listNoindexResourceSitemap({ ...args, scope: 'anything' })).rejects.toThrow('Unknown noindex scope');
         expect(pool.query).toHaveBeenCalledTimes(2);
     });

@@ -36,6 +36,7 @@ export default function useResourceRows({
   id,
   resource,
   view,
+  implicitView = false,
   debouncedQ,
   debouncedFilters,
   sort,
@@ -345,7 +346,8 @@ export default function useResourceRows({
   useEffect(() => {
     if (resource || view !== 'table' || sort || !unfiltered) return undefined;
     const hint = resourceHint(id);
-    if (hint?.queryMode !== 'ingested') return undefined;
+    // On a mapped file the metadata decides which tab a bare address opens.
+    if (hint?.queryMode !== 'ingested' || (implicitView && hint.mapped)) return undefined;
     const pin = hint.snapshotId;
     if (rowPageCache.peek(key, pin)) return undefined;
     const handle = rowPageCache.load(key, {
@@ -355,7 +357,7 @@ export default function useResourceRows({
     });
     handle.promise.catch(() => {});
     return handle.release;
-  }, [id, resource, view, sort, unfiltered, key, page, queryPage]);
+  }, [id, resource, view, implicitView, sort, unfiltered, key, page, queryPage]);
 
   // The page behind the current one is fetched shortly after the current one
   // is on screen, so Next shows it at once. Prepared copies only, unfiltered

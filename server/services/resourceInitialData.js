@@ -49,6 +49,10 @@ async function resourceInitialData(row, { path, params, signal, log = false } = 
     const deps = { ...defaultDeps, ...overrides };
     const payload = { version: PAYLOAD_VERSION, path, page: null,
         resource: deps.resourceEnvelope(deps.resourceDetail(row)), rows: null };
+    // A guide opens on the map unless the visitor asked for a tab or
+    // shared a table URL. Do not query a prepared copy behind the map.
+    if (payload.resource.data.presentation?.map_guide &&
+        !['view', 'q', 'cf', 'sort', 'page'].some(key => params.has(key))) return payload;
     const snapshot = deps.snapshotInfo(row);
     if (deps.computeQueryMode(row) !== 'ingested' || !snapshot || !rowsRequested(params)) return payload;
     const page = pageIndex(params, deps.maxOffset());

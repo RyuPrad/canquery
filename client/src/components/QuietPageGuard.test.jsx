@@ -27,7 +27,7 @@ beforeEach(() => { vi.clearAllMocks(); });
 afterEach(() => { document.head.querySelectorAll('meta[name]').forEach((element) => element.remove()); });
 
 test('another page reached from a document that opened on a lookup page is loaded as its own document', () => {
-  meta('google-adsense-account');
+  meta('canquery-analytics-site');
   open('/oas', true);
   expect(reloadDocument).not.toHaveBeenCalled();
   // Between the hub, its tables and their French twins nothing is reloaded.
@@ -39,21 +39,21 @@ test('another page reached from a document that opened on a lookup page is loade
   expect(reloadDocument).toHaveBeenCalledTimes(1);
 });
 
-test('with analytics only, the same', () => {
+test('leaving a French table for a guide also reloads', () => {
   meta('canquery-analytics-site');
   open('/fr/sv/tableau-1', true);
   visit('/blog/guaranteed-income-supplement-amounts');
   expect(reloadDocument).toHaveBeenCalledTimes(1);
 });
 
-test('a site with neither ads nor analytics never reloads', () => {
+test('a site without analytics never reloads', () => {
   open('/oas', true);
   visit('/datasets');
   expect(reloadDocument).not.toHaveBeenCalled();
 });
 
 test('a document that opened on any other page is left to the lookup page itself', () => {
-  meta('google-adsense-account');
+  meta('canquery-analytics-site');
   open('/datasets', false);
   for (const path of ['/oas', '/oas/table-1', '/datasets', '/lmia']) visit(path);
   expect(reloadDocument).not.toHaveBeenCalled();

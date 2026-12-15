@@ -10,6 +10,7 @@ const { classifyResource } = require('./resourceCapabilities');
 const { plainText, collapse, truncate, resourceLanguages } = require('./catalogText');
 const facts = require('./catalogFacts');
 const indexPolicy = require('./indexPolicy');
+const { mapGuideFor } = require('../config/mapGuides');
 const summaryData = require('./dataSummary');
 const { hostedRoutes, hostedRoute, pageOverride } = require('../extensions');
 
@@ -342,6 +343,8 @@ function titleLanguages(subject, codes, lang = 'en') {
 }
 
 function resourceTitleBase(resource, max = null, lang = 'en') {
+    const guide = mapGuideFor(resource);
+    if (guide) return max ? compactTitle(guide.title[lang], max) : guide.title[lang];
     const name = pick(resource.name_en, resource.name_fr);
     const datasetTitle = pick(resource.dataset_title_en, resource.dataset_title_fr);
     const qualifier = downloadName(name, resource.format)?.qualifier;
@@ -408,6 +411,8 @@ function distinctResourceText(resource, subject, room) {
 // A subject too long to stand whole even so is shortened behind the shorter
 // qualifier.
 function resourceTitle(resource) {
+    const guide = mapGuideFor(resource);
+    if (guide) return guide.title.en + TITLE_SUFFIX;
     const name = pick(resource.name_en, resource.name_fr);
     const datasetTitle = pick(resource.dataset_title_en, resource.dataset_title_fr);
     const qualifier = downloadName(name, resource.format)?.qualifier;
@@ -906,6 +911,8 @@ function datasetMeta(dataset, resources, { page = 1, pageItems = null } = {}) {
 // Variants drop the publisher, the date, the size and the counts, in that
 // order, until the text fits; only then is it truncated.
 function resourceDescription(resource, { lang = 'en', max = DESCRIPTION_MAX } = {}) {
+    const guide = mapGuideFor(resource);
+    if (guide) return truncate(guide.summary[lang], max);
     const fr = lang === 'fr';
     const info = facts.resourceFacts(resource);
     const subject = resourceSubject(resource) || (fr ? 'données ouvertes' : 'open data');
@@ -998,8 +1005,7 @@ function buildResourceJsonLd(resource, description) {
     };
 }
 
-// A file's page repeats its dataset page, so it is indexable only when it
-// carries a table CanQuery can query now (services/indexPolicy.js). Every other
+// The index policy admits stable tables and maps with a reviewed guide. Every other
 // file page carries noindex, follow: a page that is only a download for every
 // engine, the others for every engine or for Google alone, as the policy's
 // setting says (policyEngines).

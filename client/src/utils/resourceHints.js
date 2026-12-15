@@ -12,13 +12,14 @@ const MAX_HINTS = 200;
 /** @type {Map<string, ResourceHint>} */
 const hints = new Map();
 
-/** @param {{ id?: unknown, query_mode?: unknown, ingestion?: { snapshot_id?: unknown } | null } | null | undefined} resource */
+/** @param {{ id?: unknown, query_mode?: unknown, map?: unknown, ingestion?: { snapshot_id?: unknown } | null } | null | undefined} resource */
 export function rememberResource(resource) {
   if (!resource || typeof resource.id !== 'string') return;
   const snapshot = resource.ingestion?.snapshot_id;
   hints.delete(resource.id);
   hints.set(resource.id, {
     queryMode: typeof resource.query_mode === 'string' ? resource.query_mode : null,
+    mapped: Boolean(resource.map),
     snapshotId: typeof snapshot === 'string' ? snapshot : null
   });
   while (hints.size > MAX_HINTS) {

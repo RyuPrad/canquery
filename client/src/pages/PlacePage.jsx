@@ -319,6 +319,19 @@ function PlaceExplorer({ slug }) {
         </div>
       )}
 
+      {hubVisible && place.featured_map && (
+        <section className="cq-card mt-5 p-5 flex items-start gap-3" data-cq-featured-map="">
+          <MapIcon size={20} className="text-primary shrink-0 mt-1" />
+          <div className="min-w-0">
+            <h2 className="text-xs font-semibold tracking-wide uppercase text-base-content/65">{t('places.featured_map')}</h2>
+            <Link className="inline-flex items-center gap-2 mt-1 font-display text-lg font-semibold link link-hover"
+              to={'/resources/' + encodeURIComponent(place.featured_map.resource_id)}>
+              {localized(place.featured_map.title, lang)}<ArrowRightIcon size={16} className="shrink-0" />
+            </Link>
+            <p className="mt-1 text-sm leading-relaxed text-base-content/80">{localized(place.featured_map.summary, lang)}</p>
+          </div>
+        </section>
+      )}
       {hubVisible && <PlaceBreakdown facets={facets} lang={lang} t={t} />}
       <PlacePublishers slug={slug} lang={lang} t={t} />
       <PlacePortals place={place} sources={sources} lang={lang} t={t} />

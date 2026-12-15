@@ -39,6 +39,16 @@ describe('analytics bootstrap privacy signals', () => {
     expect(recorder.dataset.websiteId).toBe(ID);
   });
 
+  test.each(['/oas', '/fr/sv/tableau-5'])('a late tracker cannot start the recorder after navigating to %s', pathname => {
+    const doc = configuredDocument();
+    const win = { location: { pathname: '/datasets' } };
+    expect(startAnalytics(doc, {}, win)).toBe(true);
+    win.location.pathname = pathname;
+    doc.querySelector('script[src="/metrics.js"]').dispatchEvent(new Event('load'));
+    expect(doc.querySelector('script[src="/heatmaps.js"]')).toBeNull();
+    expect(recorderLoaded(win)).toBe(false);
+  });
+
   test('marks the document once the recorder is in it', () => {
     const doc = configuredDocument();
     const win = { location: { pathname: '/datasets' } };

@@ -1017,6 +1017,13 @@ a.cq-card:hover,
 .cq-map .maplibregl-popup-anchor-right .maplibregl-popup-tip {
   border-left-color: var(--color-base-200);
 }
+.cq-map .leaflet-popup-content {
+  min-width: min(17.5rem, calc(100vw - 96px));
+  max-width: calc(100vw - 96px);
+}
+.cq-map .leaflet-popup-content .cq-map-popup {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+}
 .cq-map-popup {
   display: grid;
   grid-template-columns: minmax(5rem, auto) minmax(7rem, 1fr);
@@ -1212,7 +1219,26 @@ a.cq-card:hover,
   }
 }
 
-/* Authored guides use the same readable column with and without JavaScript. */
+/* Reuse the site's Latin fonts on guides. If they arrive after first paint,
+   keep the fallback so the heading and the reader's passage don't rewrap. */
+@font-face {
+  font-family: "Guide Text";
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: optional;
+}
+@font-face {
+  font-family: "Guide Display";
+  src: url("@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: optional;
+}
+.cq-guide { font-family: "Guide Text", Arial, sans-serif; }
+.cq-guide h1, .cq-guide .cq-article h2 { font-family: "Guide Display", Arial, sans-serif; }
+.cq-navbar-panel [data-cq-sections] a {
+  display: block;
+  padding: .65rem .85rem;
+}
 .cq-article { line-height: 1.8; overflow-wrap: anywhere; }
 .cq-article p, .cq-article ul, .cq-article ol { margin-block: 1.2rem; }
 .cq-article h2 { font-family: 'Space Grotesk Variable', sans-serif; font-weight: 650; font-size: 1.45rem; line-height: 1.35; margin-top: 2.5rem; margin-bottom: 1rem; }

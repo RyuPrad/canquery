@@ -48,6 +48,21 @@ beforeEach(() => {
 });
 
 describe('PlacePage', () => {
+  test.each(['en', 'fr'])('the %s featured map links directly to the resource before filtering', async lang => {
+    localStorage.setItem('cq-lang', lang);
+    const map = { resource_id: 'ponds', title: { en: 'Pond map', fr: 'Carte des bassins' },
+      summary: { en: 'View a pond', fr: 'Voir un bassin' } };
+    fetchPlace.mockResolvedValue({ data: { id: 'city', slug: 'guelph-on', name: { en: 'Guelph' },
+      kind: 'municipality', dataset_count: 1, mappable_dataset_count: 1, children: [], featured_map: map } });
+    render(<LangProvider><MemoryRouter initialEntries={['/places/guelph-on']}>
+      <Routes><Route path="/places/:slug" element={<PlacePage />} /></Routes>
+    </MemoryRouter></LangProvider>);
+    expect(await screen.findByRole('link', { name: map.title[lang] })).toHaveAttribute('href', '/resources/ponds');
+    expect(screen.getByText(map.summary[lang])).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: lang === 'en' ? 'Has a map' : 'Avec une carte', pressed: false }));
+    await waitFor(() => expect(screen.queryByText(map.title[lang])).toBeNull());
+  });
+
   test.each([
     new NotFoundError('Missing place', 404), new ApiError('Temporary catalogue failure', 503)
   ])('recovers from $message when navigating to another place', async error => {

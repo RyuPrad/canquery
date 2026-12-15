@@ -364,7 +364,7 @@ function DatasetExplorer({ idOrName }) {
         ))}
       </div>
 
-      <p className="max-w-3xl whitespace-pre-wrap text-[0.95rem] leading-relaxed text-base-content/75">
+      <p className="max-w-3xl whitespace-pre-wrap break-words text-[0.95rem] leading-relaxed text-base-content/75">
         {dataset.presentation?.summary?.[contentLang] || pick(dataset.notes)}
       </p>
 
@@ -447,7 +447,7 @@ function DatasetExplorer({ idOrName }) {
             <div className="flex items-center gap-1.5">
               {queryable(resource.query_mode) && (
                 <Link
-                  to={'/resources/' + resource.id}
+                  to={'/resources/' + resource.id + (resource.map ? '?view=table' : '')}
                   className="btn btn-xs btn-primary rounded-lg gap-1"
                   data-analytics-event="resource_open"
                   data-analytics-resource-id={resource.id}

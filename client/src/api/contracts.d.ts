@@ -37,6 +37,7 @@ export interface RowPage {
 export interface ResourceHint {
   queryMode: string | null;
   snapshotId: string | null;
+  mapped: boolean;
 }
 
 export interface InitialData {
