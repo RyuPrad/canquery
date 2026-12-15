@@ -25,6 +25,9 @@ export function startAnalytics(doc = globalThis.document, nav = globalThis.navig
   // scroll position would say something about the visitor (utils/quietPages.js).
   if (!isQuietPath(win.location?.pathname || '')) {
     tracker.addEventListener('load', () => {
+      // The visitor can navigate while metrics.js is downloading.
+      const current = win.location?.pathname || '';
+      if (isQuietPath(current) || PRIVATE_PATHS?.test(current)) return;
       const recorder = doc.createElement('script');
       recorder.async = true;
       recorder.src = '/heatmaps.js';

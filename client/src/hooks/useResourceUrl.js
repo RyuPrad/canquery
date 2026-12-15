@@ -3,7 +3,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import useDebouncedValue from './useDebouncedValue.js';
 import { readResourceUrl, writeResourceUrl } from '../utils/resourceExplorerState.js';
 
-export default function useResourceUrl(navigationKey) {
+export default function useResourceUrl(navigationKey, defaultView = 'table') {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const [initial] = useState(() => readResourceUrl(searchParams));
@@ -11,7 +11,12 @@ export default function useResourceUrl(navigationKey) {
   const [columnFilters, setColumnFilters] = useState(initial.columnFilters);
   const [sort, setSort] = useState(initial.sort);
   const [page, setPage] = useState(initial.page);
-  const [view, setView] = useState(initial.view);
+  // A reviewed map opens at its canonical address. An explicit tab or any
+  // saved table state still wins, even while the metadata is arriving.
+  const [chosenView, setView] = useState(() =>
+    ['view', 'q', 'cf', 'sort', 'page'].some((key) => searchParams.has(key)) ? initial.view : null
+  );
+  const view = chosenView ?? defaultView ?? 'table';
   const debouncedQ = useDebouncedValue(q, 250);
   const debouncedFilters = useDebouncedValue(columnFilters, 250);
   const resetArmed = useRef(false);
@@ -50,13 +55,12 @@ export default function useResourceUrl(navigationKey) {
     [columnFilters]
   );
   useEffect(() => {
-    const next = writeResourceUrl(searchParams, {
-      q: debouncedQ,
-      columnFilters: debouncedFilters,
-      sort,
-      page,
-      view
-    });
+    if (!defaultView) return;
+    const next = writeResourceUrl(
+      searchParams,
+      { q: debouncedQ, columnFilters: debouncedFilters, sort, page, view },
+      defaultView
+    );
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, {
         replace: true,
@@ -69,6 +73,7 @@ export default function useResourceUrl(navigationKey) {
     sort,
     page,
     view,
+    defaultView,
     searchParams,
     setSearchParams,
     location.state,
@@ -85,6 +90,7 @@ export default function useResourceUrl(navigationKey) {
     page,
     setPage,
     view,
+    implicitView: chosenView === null,
     setView,
     debouncedQ,
     debouncedFilters

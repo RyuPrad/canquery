@@ -1,6 +1,7 @@
 const { plainText, truncate, resourceTitleBase, resourceDescription } = require('./seoMeta');
 const { resourceLanguages } = require('./catalogText');
 const { classifyResource } = require('./resourceCapabilities');
+const { mapGuideFor } = require('../config/mapGuides');
 
 const localized = (row, key, lang) => plainText(row[key + '_' + lang]) || plainText(row[key + '_' + (lang === 'fr' ? 'en' : 'fr')]);
 
@@ -19,6 +20,7 @@ function fieldPreview(row) {
 
 function resourcePresentation(row) {
     const mode = classifyResource(row).capability;
+    const guide = mapGuideFor(row);
     const title = {}, summary = {};
     for (const lang of ['en', 'fr']) {
         const translated = { ...row, name_en: localized(row, 'name', lang),
@@ -28,6 +30,8 @@ function resourcePresentation(row) {
     }
     return {
         title, summary,
+        ...(guide ? { map_guide: { directions: guide.directions, coverage: guide.coverage,
+            fields: guide.fields, reviewed: guide.reviewed } } : {}),
         context: { en: truncate(localized(row, 'dataset_notes', 'en'), 1200),
             fr: truncate(localized(row, 'dataset_notes', 'fr'), 1200) },
         formats: row.format ? [plainText(row.format).toUpperCase()] : [],

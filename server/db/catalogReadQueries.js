@@ -2,7 +2,9 @@ const { searchExpression, literalPatterns } = require('../services/localSearch')
 const pool = require('./pool');
 const catalogReadCache = require('../services/catalogReadCache');
 const { listParam, upper, selectedPlaceCte, HAS_TABLE, HAS_MAP, match, dataBearingResource, INDEXABLE_RESOURCE, indexableDataset,
-    RESOURCE_PIN_JOIN, DATASET_PIN_JOIN, RESOURCE_LASTMOD, DATASET_LASTMOD } = require('./catalogSqlFragments');
+    RESOURCE_PIN_JOIN, DATASET_PIN_JOIN, RESOURCE_LASTMOD, DATASET_LASTMOD,
+    guidedMaps, mapGuideCte, MAP_GUIDE_JOIN, CATALOGUE_LASTMOD } = require('./catalogSqlFragments');
+const { hasMapGuide, mapGuideCriteria } = require('../config/mapGuides');
 const { ingestLimits } = require('../config/ingest');
 
 function cachedRows(name, sql, values, db) {
@@ -650,8 +652,8 @@ async function listPlaces({ q, kind, parent, featured, within = null, limit, off
     `, [q || null, kind || null, parent || null, featured ?? null, limit, offset, within || null], db);
 }
 
-async function getPlaceByIdOrSlug(idOrSlug) {
-    const placeResult = await pool.query(`
+async function getPlaceByIdOrSlug(idOrSlug, db = pool) {
+    const placeResult = await db.query(`
         SELECT p.id, p.slug, p.kind, p.name_en, p.name_fr, p.type_en, p.type_fr,
                p.parent_id, p.latitude, p.longitude, p.default_zoom, p.featured, p.enabled
         FROM places p
@@ -662,14 +664,15 @@ async function getPlaceByIdOrSlug(idOrSlug) {
     `, [idOrSlug]);
     const place = placeResult.rows[0];
     if (!place) return null;
-    const ancestorsResult = await pool.query(`WITH RECURSIVE ancestry AS (
+    const ancestorsResult = await db.query(`WITH RECURSIVE ancestry AS (
         SELECT p.id, p.slug, p.kind, p.name_en, p.name_fr, p.parent_id, 0 AS depth
         FROM places p WHERE p.id = $1
         UNION ALL
         SELECT p.id, p.slug, p.kind, p.name_en, p.name_fr, p.parent_id, ancestry.depth + 1
         FROM places p JOIN ancestry ON ancestry.parent_id = p.id
     ) SELECT * FROM ancestry ORDER BY depth DESC`, [place.id]);
-    const countResult = await pool.query(`WITH RECURSIVE ancestry AS (
+    const showGuide = hasMapGuide(place.slug);
+    const countResult = await db.query(`WITH RECURSIVE ancestry AS (
         SELECT p.id, p.parent_id, 0 AS depth FROM places p WHERE p.id = $1
         UNION ALL
         SELECT p.id, p.parent_id, ancestry.depth + 1
@@ -679,6 +682,7 @@ async function getPlaceByIdOrSlug(idOrSlug) {
         JOIN ancestry a ON a.id = dp.place_id
         WHERE a.depth = 0 OR dp.includes_descendants
     ) SELECT count(*)::int AS dataset_count,
+             ${showGuide ? `(SELECT id FROM (${guidedMaps('$2')}) guide WHERE guide.place = $3) AS featured_map_id,` : ''}
              (SELECT count(DISTINCT dp.dataset_id)::int
               FROM dataset_places dp
               WHERE dp.place_id = $1 AND dp.relationship = 'direct') AS direct_dataset_count,
@@ -688,14 +692,14 @@ async function getPlaceByIdOrSlug(idOrSlug) {
              ))::int AS mappable_dataset_count,
              (SELECT max(d.metadata_modified) FROM datasets d
               WHERE d.id IN (SELECT dataset_id FROM relevant)) AS last_modified
-      FROM relevant`, [place.id]);
+      FROM relevant`, showGuide ? [place.id, mapGuideCriteria, place.slug] : [place.id]);
     // A province or territory lists every place inside it that has open
     // data; a region lists its municipalities (featured or with their own
     // datasets); a municipality has no children of its own.
     const children = ['province', 'territory'].includes(place.kind)
-        ? await listPlaces({ q: null, kind: null, parent: null, featured: null, within: place.id, limit: 100, offset: 0 })
+        ? await listPlaces({ q: null, kind: null, parent: null, featured: null, within: place.id, limit: 100, offset: 0 }, db)
         : place.kind === 'region'
-            ? await listPlaces({ q: null, kind: 'municipality', parent: place.id, featured: null, limit: 100, offset: 0 })
+            ? await listPlaces({ q: null, kind: 'municipality', parent: place.id, featured: null, limit: 100, offset: 0 }, db)
             : [];
     return { ...place, ancestors: ancestorsResult.rows, children, ...countResult.rows[0] };
 }
@@ -745,23 +749,25 @@ async function listDatasetSitemap({ limit, offset, ids = [] }, db = pool) {
 
 async function countSitemapResources(db = pool) {
     const result = await db.query(`
+        WITH ${mapGuideCte('$1')}
         SELECT count(*)::int AS n FROM resources r JOIN datasets d ON d.id = r.dataset_id
         WHERE ${INDEXABLE_RESOURCE}
-    `);
+    `, [mapGuideCriteria]);
     return result.rows[0].n;
 }
 
 // lastmod is the file's own publisher-reported change when recorded, else the
-// dataset record's, or the pinned copy that made the page indexable when that
-// is newer; a future-dated value is clamped to now.
+// dataset record's. A more recent pin or map review also changes the page.
 async function listResourceSitemap({ limit, offset }, db = pool) {
     const result = await db.query(`
+        WITH ${mapGuideCte('$3')}
         SELECT r.id, ${RESOURCE_LASTMOD} AS lastmod FROM resources r
         JOIN datasets d ON d.id = r.dataset_id
         ${RESOURCE_PIN_JOIN}
+        ${MAP_GUIDE_JOIN}
         WHERE ${INDEXABLE_RESOURCE}
         ORDER BY r.id LIMIT $1 OFFSET $2
-    `, [limit, offset]);
+    `, [limit, offset, mapGuideCriteria]);
     return result.rows;
 }
 
@@ -796,12 +802,13 @@ async function listPolicyNoindexDatasets({ ids = [], since, limit }, db = pool) 
 
 async function listPolicyNoindexResources({ since, limit }, db = pool) {
     const result = await db.query(`
+        WITH ${mapGuideCte('$7')}
         SELECT r.id, ${noindexLastmod('r.last_modified, d.metadata_modified', '$5')} AS lastmod
         FROM resources r
         JOIN datasets d ON d.id = r.dataset_id
         WHERE ${DATA_BEARING_RESOURCE} AND (${INDEXABLE_RESOURCE}) IS NOT TRUE
         ORDER BY r.id LIMIT $6
-    `, [...dataBearingParams(), since, limit]);
+    `, [...dataBearingParams(), since, limit, mapGuideCriteria]);
     return result.rows;
 }
 
@@ -827,15 +834,16 @@ const shownPages = (prefix, days) => `latest AS (
 
 async function listNoindexResourceSitemap({ pagePrefix, days, since, limit, scope = 'download' }, db = pool) {
     if (!Object.hasOwn(NOINDEX_RESOURCE_SCOPES, scope)) throw new Error('Unknown noindex scope');
+    const policy = scope === 'policy';
     const result = await db.query(`
-        WITH ${shownPages('$5', '$6')}
+        WITH ${shownPages('$5', '$6')}${policy ? ', ' + mapGuideCte('$9') : ''}
         SELECT r.id, ${noindexLastmod('r.last_modified, d.metadata_modified', '$7')} AS lastmod
         FROM resources r
         JOIN datasets d ON d.id = r.dataset_id
         JOIN shown ON shown.slug = r.id
         WHERE ${NOINDEX_RESOURCE_SCOPES[scope]}
         ORDER BY r.id LIMIT $8
-    `, [...dataBearingParams(), pagePrefix, days, since, limit]);
+    `, [...dataBearingParams(), pagePrefix, days, since, limit, ...(policy ? [mapGuideCriteria] : [])]);
     return result.rows;
 }
 
@@ -870,13 +878,15 @@ async function listDatasetSitemapChunkLastmods({ pageSize, ids = [] }, db = pool
 
 async function listResourceSitemapChunkLastmods(pageSize, db = pool) {
     const result = await db.query(`
+        WITH ${mapGuideCte('$2')}
         SELECT chunk::int AS chunk, max(lastmod) AS lastmod FROM (
             SELECT (row_number() OVER (ORDER BY r.id) - 1) / $1 + 1 AS chunk, ${RESOURCE_LASTMOD} AS lastmod
             FROM resources r JOIN datasets d ON d.id = r.dataset_id
             ${RESOURCE_PIN_JOIN}
+            ${MAP_GUIDE_JOIN}
             WHERE ${INDEXABLE_RESOURCE}
         ) chunks GROUP BY chunk ORDER BY chunk
-    `, [pageSize]);
+    `, [pageSize, mapGuideCriteria]);
     return result.rows;
 }
 
@@ -892,20 +902,22 @@ async function listChangedSitemapPages({ since, until, limit, ids = [] }, db = p
         ORDER BY ${DATASET_LASTMOD}, d.id LIMIT $3
     `, [since, until, limit, ids]);
     const resources = await db.query(`
+        WITH ${mapGuideCte('$4')}
         SELECT r.id FROM resources r JOIN datasets d ON d.id = r.dataset_id
         ${RESOURCE_PIN_JOIN}
+        ${MAP_GUIDE_JOIN}
         WHERE ${INDEXABLE_RESOURCE}
           AND ${RESOURCE_LASTMOD} > $1
           AND ${RESOURCE_LASTMOD} <= $2
         ORDER BY r.id LIMIT $3
-    `, [since, until, limit]);
+    `, [since, until, limit, mapGuideCriteria]);
     return { datasets: datasets.rows, resources: resources.rows };
 }
 
 // The same window when the index policy speaks to Google alone
 // (INDEX_POLICY_ENGINES=google): IndexNow's engines may then index every
 // dataset page and every data-bearing file page, as before the policy, so each
-// is sent by its record's change. A download-only file page is noindex for
+// is sent when its record or map guide changes. A download-only file page is noindex for
 // every engine and is never sent.
 async function listChangedCataloguePages({ since, until, limit }, db = pool) {
     const datasets = await db.query(`
@@ -914,12 +926,14 @@ async function listChangedCataloguePages({ since, until, limit }, db = pool) {
         ORDER BY d.metadata_modified, d.id LIMIT $3
     `, [since, until, limit]);
     const resources = await db.query(`
+        WITH ${mapGuideCte('$8')}
         SELECT r.id FROM resources r JOIN datasets d ON d.id = r.dataset_id
+        ${MAP_GUIDE_JOIN}
         WHERE ${DATA_BEARING_RESOURCE}
-          AND LEAST(COALESCE(r.last_modified, d.metadata_modified), now()) > $5
-          AND LEAST(COALESCE(r.last_modified, d.metadata_modified), now()) <= $6
+          AND ${CATALOGUE_LASTMOD} > $5
+          AND ${CATALOGUE_LASTMOD} <= $6
         ORDER BY r.id LIMIT $7
-    `, [...dataBearingParams(), since, until, limit]);
+    `, [...dataBearingParams(), since, until, limit, mapGuideCriteria]);
     return { datasets: datasets.rows, resources: resources.rows };
 }
 
@@ -941,8 +955,8 @@ async function listTopDownloadLinks(db = pool) {
     return result.rows;
 }
 
-async function listPlaceSitemap() {
-    const result = await pool.query(`WITH RECURSIVE featured_ancestry AS (
+async function listPlaceSitemap(db = pool) {
+    const result = await db.query(`WITH RECURSIVE featured_ancestry AS (
         SELECT p.id AS selected_id, p.id AS ancestor_id, 0 AS depth
         FROM places p WHERE p.enabled AND p.featured
         UNION ALL
@@ -958,13 +972,14 @@ async function listPlaceSitemap() {
         JOIN dataset_places dp ON dp.place_id = ancestry.ancestor_id
         WHERE ancestry.depth = 0 OR dp.includes_descendants
     )
-        SELECT p.slug, max(d.metadata_modified) AS metadata_modified
+        SELECT p.slug, GREATEST(max(d.metadata_modified), max(guide.reviewed)) AS metadata_modified
         FROM places p
         JOIN place_datasets pd ON pd.place_id = p.id
         JOIN datasets d ON d.id = pd.dataset_id
+        LEFT JOIN (${guidedMaps('$1')}) guide ON guide.place = p.slug
         WHERE p.enabled
         GROUP BY p.id ORDER BY p.slug
-    `);
+    `, [mapGuideCriteria]);
     return result.rows;
 }
 

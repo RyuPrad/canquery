@@ -27,8 +27,13 @@ export function readResourceUrl(params) {
   };
 }
 
-/** @param {URLSearchParams} params @param {import('../api/contracts').ResourceUrlState} state */
-export function writeResourceUrl(params, { q, columnFilters, sort, page, view }) {
+/** @param {URLSearchParams} params @param {import('../api/contracts').ResourceUrlState} state
+ * @param {string} defaultView */
+export function writeResourceUrl(
+  params,
+  { q, columnFilters, sort, page, view },
+  defaultView = 'table'
+) {
   const next = new URLSearchParams(params);
   for (const key of ['q', 'cf', 'sort', 'page', 'view']) next.delete(key);
   if (q) next.set('q', q);
@@ -36,7 +41,10 @@ export function writeResourceUrl(params, { q, columnFilters, sort, page, view })
   if (Object.keys(active).length) next.set('cf', JSON.stringify(active));
   if (sort) next.set('sort', sort);
   if (page > 0) next.set('page', String(page));
-  if (view !== 'table') next.set('view', view);
+  // A table search in a shared URL selects the table implicitly. Keep an
+  // explicit map tab with such a search so reloading opens the same view.
+  const implicit = q || Object.keys(active).length || sort || page > 0 ? 'table' : defaultView;
+  if (view !== implicit) next.set('view', view);
   return next;
 }
 

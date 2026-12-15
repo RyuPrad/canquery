@@ -116,6 +116,64 @@ beforeEach(() => {
   }));
 });
 
+describe('reviewed maps', () => {
+  const localized = text => ({ en: text, fr: 'FR ' + text });
+  function visit(search, lang = 'en') {
+    localStorage.setItem('cq-lang', lang);
+    const resource = resourceEnvelope('a');
+    resource.data.map = { available: true, provider: 'arcgis', extent: null };
+    resource.data.presentation = {
+      title: localized('City map'), summary: localized('Find a permit'),
+      map_guide: { directions: localized('Select the point'), coverage: localized('Recent permits'),
+        reviewed: '2026-12-15', fields: [{ name: 'PERMIT_NUMBER', description: localized('Permit identifier') }] }
+    };
+    fetchResource.mockResolvedValue(resource);
+    render(<LangProvider><MemoryRouter initialEntries={['/resources/a' + search]}>
+      <ResourceHistoryNavigation />
+      <Routes><Route path="/resources/:id" element={<ResourcePage />} /></Routes>
+    </MemoryRouter></LangProvider>);
+  }
+
+  test.each(['en', 'fr'])('a canonical %s visit opens the interactive map without table work', async lang => {
+    visit('?from=city', lang);
+    expect(await screen.findByText('live-map-a')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: localized('City map')[lang], level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: lang === 'en' ? 'How to read this map' : 'Comment lire cette carte' })).toBeInTheDocument();
+    for (const text of ['Find a permit', 'Select the point', 'Recent permits', 'Permit identifier']) {
+      expect(screen.getByText(localized(text)[lang])).toBeVisible();
+    }
+    expect(screen.getByText('PERMIT_NUMBER')).toBeVisible();
+    expect(screen.getByLabelText('Current resource URL').textContent).toBe('?from=city');
+    expect(queryResource).not.toHaveBeenCalled();
+    expect(fetchResourcePreview).not.toHaveBeenCalled();
+    expect(fetchResourceRows).not.toHaveBeenCalled();
+    expect(prepareResource).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    expect(await screen.findByText('row-a')).toBeInTheDocument();
+    expect(screen.getByLabelText('Current resource URL').textContent).toBe('?from=city&view=table');
+    const map = screen.getByRole('button', { name: lang === 'fr' ? 'Carte' : 'Map' });
+    map.scrollIntoView = vi.fn();
+    fireEvent.click(screen.getByRole('button', { name: lang === 'fr' ? 'Ouvrir la carte' : 'Open map' }));
+    await waitFor(() => expect(map).toHaveFocus());
+    expect(map.scrollIntoView).toHaveBeenCalled();
+    expect(screen.getByLabelText('Current resource URL').textContent).toBe('?from=city');
+  });
+
+  test.each(['?view=table', '?q=permit', '?sort=name', '?page=2', '?cf=%7B%22name%22%3A%22a%22%7D'])(
+    'a table link %s on a map still opens the table', async search => {
+      visit(search);
+      expect(await screen.findByText('row-a')).toBeInTheDocument();
+      expect(screen.queryByText('live-map-a')).toBeNull();
+      expect(screen.getByLabelText('Current resource URL').textContent).toBe(search);
+    });
+
+  test('an explicit chart link still opens a chart', async () => {
+    visit('?view=chart');
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(screen.queryByText('live-map-a')).toBeNull();
+  });
+});
+
 describe('ResourcePage navigation', () => {
   test('a ready chart uses metadata without a row query and Table loads the selected page', async () => {
     fetchResource.mockResolvedValue({ data: { ...resourceEnvelope('a').data,
@@ -664,6 +722,19 @@ describe('ResourcePage row cache', () => {
     expect(await screen.findByText('row-a-0')).toBeInTheDocument();
     expect(queryResource).toHaveBeenCalledTimes(1);
     expect(recordResourceActivity).toHaveBeenCalled();
+  });
+
+  test('a mapped hint waits for metadata on a bare URL but still prefetches an explicit table', async () => {
+    rememberResource({ id: 'a', map: { available: true }, query_mode: 'ingested', ingestion: { snapshot_id: SNAPSHOT_1 } });
+    fetchResource.mockImplementation(() => new Promise(() => {}));
+    const open = path => render(<MemoryRouter initialEntries={[path]}>
+      <Routes><Route path="/resources/:id" element={<ResourcePage />} /></Routes>
+    </MemoryRouter>);
+    const view = open('/resources/a');
+    expect(queryResource).not.toHaveBeenCalled();
+    view.unmount();
+    open('/resources/a?view=table');
+    expect(queryResource).toHaveBeenCalledTimes(1);
   });
 
   test('a hint for an unprepared resource or a filtered view starts nothing before the metadata', async () => {

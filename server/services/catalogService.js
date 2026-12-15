@@ -11,6 +11,7 @@ const AppError = require('../utils/AppError');
 const { createCache } = require('../utils/cache');
 const { toAbsoluteUrl } = require('../utils/resolveUrl');
 const { sources: configuredSources } = require('../config/catalogSources');
+const { featuredMap } = require('../config/mapGuides');
 const {
     computeQueryMode,
     ingestCapBytesFor,
@@ -388,6 +389,7 @@ const getPlace = async (idOrSlug) => {
             zoom: row.default_zoom == null ? null : Number(row.default_zoom)
         },
         ancestors,
+        ...(row.featured_map_id ? { featured_map: featuredMap(row.featured_map_id) } : {}),
         children: (row.children || []).map(shapePlaceRow),
         dataset_count: Number(row.dataset_count) || 0,
         direct_dataset_count: Number(row.direct_dataset_count) || 0,

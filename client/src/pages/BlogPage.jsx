@@ -77,7 +77,7 @@ export default function BlogPage({ language = 'en' }) {
   const article = content.data;
   const date = value => new Date(value + 'T12:00:00Z').toLocaleDateString(language === 'fr' ? 'fr-CA' : 'en-CA', { dateStyle: 'long', timeZone: 'UTC' });
   const otherLanguage = language === 'fr' ? 'en' : 'fr';
-  return <div className="max-w-3xl mx-auto px-4 py-10">
+  return <div className="cq-guide max-w-3xl mx-auto px-4 py-10">
     <nav aria-label={t('breadcrumbs.label')}><Link to={indexPath} className="link text-sm">{t('blog.title')}</Link></nav>
     <article className="mt-7">
       <div className="flex flex-wrap gap-2">{article.place && <Link className="cq-chip" to={'/places/' + article.place}>{article.placeName}</Link>}<span className="cq-chip !whitespace-normal">{article.topicName}</span></div>

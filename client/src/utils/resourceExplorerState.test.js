@@ -7,6 +7,14 @@ test('resource links round-trip filters while preserving unrelated query paramet
   expect(writeResourceUrl(url, { ...state, q: '', columnFilters: {}, sort: null, page: 0, view: 'table' }).toString()).toBe('from=guide');
 });
 
+test('a reviewed map keeps the tab explicit when it also carries a saved search', () => {
+  const params = new URLSearchParams('q=permit');
+  const state = readResourceUrl(params);
+  expect(writeResourceUrl(params, { ...state, view: 'map' }, 'map').toString()).toBe('q=permit&view=map');
+  expect(writeResourceUrl(params, { ...state, view: 'map', q: '' }, 'map').toString()).toBe('');
+  expect(writeResourceUrl(params, { ...state, q: '' }, 'map').toString()).toBe('view=table');
+});
+
 test.each(['[]', 'null', 'bad json'])('malformed filter link %s remains recoverable', value => {
   expect(readResourceUrl(new URLSearchParams({ cf: value, page: '9999', view: 'other' })))
     .toMatchObject({ columnFilters: {}, page: 200, view: 'table' });

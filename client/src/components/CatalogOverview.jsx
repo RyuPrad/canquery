@@ -18,7 +18,7 @@ export default function CatalogOverview({ presentation, language, dataset = fals
   ].filter(Boolean);
   return <section data-cq-overview className="cq-card p-4 sm:p-5 space-y-3 min-w-0">
     <h2 className="text-base font-semibold">{t('preview.title')}</h2>
-    {!dataset && <p className="text-sm leading-relaxed break-words">{presentation.summary?.[selectedLanguage]}</p>}
+    {!dataset && !presentation.map_guide && <p className="text-sm leading-relaxed break-words">{presentation.summary?.[selectedLanguage]}</p>}
     <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
       {!!presentation.formats?.length && <div><dt className="text-base-content/60">{t('preview.formats')}</dt><dd>{presentation.formats.join(', ')}</dd></div>}
       {!!presentation.languages?.length && <div><dt className="text-base-content/60">{t('preview.languages')}</dt><dd>{presentation.languages.map(code => t('preview.language_' + code)).join(', ')}</dd></div>}

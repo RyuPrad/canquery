@@ -92,6 +92,60 @@ integrationDescribe('complete catalogue discovery PostgreSQL integration', () =>
             expect([n, indexPolicy.isIndexableDataset({ id: id('dataset' + n) }, files)]).toEqual([n, datasets.includes(id('dataset' + n))]);
         }
     });
+    test('a reviewed map qualifies only its own page and leaves the index if the city changes its schema', async () => {
+        const guides = JSON.parse(require('../config/mapGuides').mapGuideCriteria);
+        await db.query('SAVEPOINT guided_maps');
+        try {
+            const pagePrefix = 'https://example.test/resources/';
+            const now = (await db.query('SELECT now() AS t')).rows[0].t.getTime();
+            for (const guide of guides) {
+                await db.query(`INSERT INTO datasets (id, name, metadata_modified) VALUES ($1, $1, '2026-08-01')`, [guide.dataset_id]);
+                await db.query(`INSERT INTO resources (id, dataset_id, format, url)
+                    VALUES ($1, $2, 'CSV', 'https://example.test/file.csv')`, [guide.id, guide.dataset_id]);
+                await db.query(`INSERT INTO dataset_places (source_id, dataset_id, place_id, relationship, assignment_method)
+                    SELECT 'open-canada', $1, id, 'direct', 'source' FROM places WHERE slug = $2`, [guide.dataset_id, guide.place]);
+                await db.query(`INSERT INTO resource_maps (resource_id, provider, service_url, geometry_type, fields)
+                    VALUES ($1, 'arcgis', 'https://example.test/FeatureServer/1', $2, $3)`,
+                [guide.id, guide.geometry, JSON.stringify(guide.fields.map(f => ({ ...f, type: 'text' })))]);
+                await db.query(`INSERT INTO search_console_breakdowns (data_date, search_type, dimension, value, impressions)
+                    VALUES ('2099-04-01', 'web', 'page', $1, 1)`, [pagePrefix + guide.id]);
+            }
+            const baseline = await queries.countSitemapResources(db);
+            const check = async active => {
+                const listed = await queries.listResourceSitemap({ limit: 25000, offset: 0 }, db);
+                const since = '2026-08-02T00:00:00Z';
+                const skipped = await queries.listPolicyNoindexResources({ since, limit: 200000 }, db);
+                const recrawl = await queries.listNoindexResourceSitemap({ since, scope: 'policy', pagePrefix, days: 28, limit: 1000 }, db);
+                const cities = await queries.listPlaceSitemap(db);
+                const parents = await queries.listDatasetSitemap({ limit: 25000, offset: 0, ids }, db);
+                const changes = { since, until: '2099-12-31T00:00:00Z', limit: 50001 };
+                const { resources } = await queries.listChangedSitemapPages(changes, db);
+                const catalogue = await queries.listChangedCataloguePages(changes, db);
+                for (const guide of guides) {
+                    const row = await queries.getResourceById(guide.id, db, { pinned: true });
+                    expect(indexPolicy.isIndexableResource(row)).toBe(active);
+                    const entry = listed.find(r => r.id === guide.id);
+                    expect(Boolean(entry)).toBe(active);
+                    if (active) expect(entry.lastmod.getTime()).toBe(Math.min(now, Date.parse(guide.reviewed)));
+                    const city = await queries.getPlaceByIdOrSlug(guide.place, db);
+                    expect(city.featured_map_id).toBe(active ? guide.id : null);
+                    expect(cities.find(p => p.slug === guide.place).metadata_modified.getTime())
+                        .toBe(Date.parse(active ? guide.reviewed : '2026-08-01T00:00:00Z'));
+                    expect(skipped.some(r => r.id === guide.id)).toBe(!active);
+                    expect(recrawl.some(r => r.id === guide.id)).toBe(!active);
+                    expect(parents.some(d => d.id === guide.dataset_id)).toBe(false);
+                    expect(resources.some(r => r.id === guide.id)).toBe(active);
+                    expect(catalogue.resources.some(r => r.id === guide.id)).toBe(active);
+                }
+            };
+            await check(true);
+            await db.query("UPDATE resource_maps SET fields = '[]' WHERE resource_id = ANY($1)", [guides.map(g => g.id)]);
+            await check(false);
+            expect(await queries.countSitemapResources(db)).toBe(baseline - guides.length);
+        } finally {
+            await db.query('ROLLBACK TO SAVEPOINT guided_maps');
+        }
+    });
     test('lists every page the policy turned noindex: the complement of the indexable pages', async () => {
         const since = '2026-09-01T00:00:00Z';
         const noindexDatasets = await queries.listPolicyNoindexDatasets({ ids, since, limit: 200000 }, db);

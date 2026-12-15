@@ -67,7 +67,8 @@ export default function DatasetRow({ dataset, variant = 'card' }) {
             data-analytics-event="resource_view" data-analytics-view="map" data-analytics-source="catalog_result" data-analytics-resource-id={dataset.preview_resources.map}>
             {t('discovery.map')}
           </Link>}
-          {dataset.preview_resources?.table && <Link className="btn btn-sm btn-outline" to={'/resources/' + encodeURIComponent(dataset.preview_resources.table)}
+          {dataset.preview_resources?.table && <Link className="btn btn-sm btn-outline"
+            to={'/resources/' + encodeURIComponent(dataset.preview_resources.table) + (dataset.preview_resources.map ? '?view=table' : '')}
             data-analytics-event="resource_open" data-analytics-source="catalog_result" data-analytics-resource-id={dataset.preview_resources.table}>
             {t('discovery.table')}
           </Link>}

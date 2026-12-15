@@ -1,6 +1,7 @@
 // Which catalogue pages a search engine may index. A dataset or file page
 // repeats its publisher's record, so it is indexable only when CanQuery adds
-// something a reader can use on the page itself: a table it can query now.
+// something a reader can use on the page itself: a table it can query now
+// or a reviewed map with instructions specific to that layer.
 // Everything else stays reachable and carries noindex, follow.
 //
 // The same rule is written in SQL for the sitemaps and, unless the policy
@@ -10,12 +11,14 @@
 const blogContent = require('./blogContent');
 const { classifyResource } = require('./resourceCapabilities');
 const { hubDatasetIds } = require('../utils/datasetHubs');
+const { mapGuideFor } = require('../config/mapGuides');
 
 // A live DataStore table, or a prepared copy that is pinned. An unpinned copy
 // appears when any visitor opens a file and is evicted after a day without
 // use, so counting it would move pages in and out of the index.
-const isIndexableResource = (row = {}) =>
+const hasStableTable = (row = {}) =>
     Boolean(row.datastore_active) || (row.ingest_status === 'ready' && Boolean(row.pinned));
+const isIndexableResource = (row = {}) => hasStableTable(row) || Boolean(mapGuideFor(row));
 
 // Datasets a published guide is about, and datasets with a hub of their own:
 // CanQuery has written about them, whatever their files offer today.
@@ -25,7 +28,7 @@ function alwaysIndexableDatasetIds() {
 }
 
 const isIndexableDataset = (dataset = {}, resources = []) =>
-    alwaysIndexableDatasetIds().includes(dataset.id) || resources.some(isIndexableResource);
+    alwaysIndexableDatasetIds().includes(dataset.id) || resources.some(hasStableTable);
 
 // When this policy turned pages noindex. Recrawl sitemaps date those pages by
 // it, so crawlers fetch them again and let them go. The date must not be
@@ -82,5 +85,5 @@ function datasetRobots(dataset = {}, resources = [], engines = policyEngines()) 
     return isIndexableDataset(dataset, resources) ? {} : policyNoindex(engines);
 }
 
-module.exports = { isIndexableResource, alwaysIndexableDatasetIds, isIndexableDataset, policySince, POLICY_SINCE, POLICY_RECRAWL_DAYS,
+module.exports = { hasStableTable, isIndexableResource, alwaysIndexableDatasetIds, isIndexableDataset, policySince, POLICY_SINCE, POLICY_RECRAWL_DAYS,
     policyEngines, resourceRobots, datasetRobots };

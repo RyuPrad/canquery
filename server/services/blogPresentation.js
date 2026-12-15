@@ -19,6 +19,21 @@ const LABELS = {
 // A geographic guide sends readers to the catalogue search already filtered to its place.
 const searchMorePath = article => article.place ? '/?place=' + encodeURIComponent(article.place) : '/';
 
+// Reserve the same single row as the interactive navbar. The sections are
+// ordinary links in a native menu, including when JavaScript is unavailable.
+function guideHeader() {
+    return '<header class="cq-glass sticky top-0 z-40"><div class="cq-navbar-wrap"><div class="cq-navbar-inner">' +
+        '<a class="cq-navbar-logo flex items-center gap-2.5" href="/"><img width="32" height="32" alt="" src="/favicon.svg">' +
+        '<span class="font-display font-bold text-lg tracking-tight">can<span class="cq-red-grad">query</span></span></a>' +
+        '<details class="ml-auto"><summary class="cq-nav-link cq-navbar-toggle cursor-pointer">Menu</summary>' +
+        '<div class="cq-navbar-panel">' + sectionNav() + '</div></details></div></div></header>';
+}
+
+const dates = {
+    en: new Intl.DateTimeFormat('en-CA', { dateStyle: 'long', timeZone: 'UTC' }),
+    fr: new Intl.DateTimeFormat('fr-CA', { dateStyle: 'long', timeZone: 'UTC' })
+};
+
 function relatedSection(article, labels) {
     const related = relatedArticles(article);
     if (!related.length) return '';
@@ -66,18 +81,24 @@ function resolveBlogPage(pathname) {
     });
     const alternate = lang === 'fr' ? 'en' : 'fr';
     const languageLink = '<a href="' + translations[alternate] + '" hreflang="' + alternate +
-        '" class="link">' + (alternate === 'fr' ? 'Lire en français' : 'Read in English') + '</a>';
+        '" class="link inline-block mt-4 text-sm">' + (alternate === 'fr' ? 'Lire en français' : 'Read in English') + '</a>';
     // The byline leads to the About section on how guides are written and checked. The server's About
     // page is in English, which a French guide's link says; the application shows it in the reader's language.
-    let body = '<main data-cq-blog class="max-w-3xl mx-auto px-4 py-10">' + sectionNav();
+    let body = guideHeader() + '<main data-cq-blog class="' + (article ? 'cq-guide ' : '') + 'max-w-3xl mx-auto px-4 py-10">';
     if (article) {
-        body += '<nav aria-label="' + (lang === 'fr' ? 'Fil d’Ariane' : 'Breadcrumbs') + '"><a class="link" href="' + indexPath + '">' + labels.title + '</a></nav>' +
-            '<article><p class="cq-chip !whitespace-normal mt-6">' + esc([article.placeName, article.topicName].filter(Boolean).join(' · ')) + '</p>' +
-            '<h1 class="font-display text-3xl sm:text-4xl font-bold mt-4">' + esc(title) + '</h1>' +
-            '<p class="text-base-content/60 mt-4">' + esc(description) + '</p>' +
-            '<p class="text-sm text-base-content/60 mt-4">' + labels.by + ' <a class="link" href="/about#guides"' + (lang === 'fr' ? ' hreflang="en"' : '') + '>CanQuery</a> · ' + labels.published + ' ' + article.published + '</p>' +
-            '<p class="text-sm text-base-content/60">' + labels.updated + ' ' + article.updated + ' · ' + labels.verified + ' ' + article.verified + '</p>' +
-            '<p class="mt-4">' + languageLink + '</p>' +
+        // Match BlogPage's layout above the article so a passage stays in
+        // place when React replaces this HTML, even on a narrow screen.
+        const time = value => '<time datetime="' + value + '">' + dates[lang].format(new Date(value + 'T12:00:00Z')) + '</time>';
+        body += '<nav aria-label="' + (lang === 'fr' ? 'Fil d’Ariane' : 'Breadcrumb') + '"><a class="link text-sm" href="' + indexPath + '">' + labels.title + '</a></nav>' +
+            '<article class="mt-7"><div class="flex flex-wrap gap-2">' +
+            (article.place ? '<a class="cq-chip" href="/places/' + article.place + '">' + esc(article.placeName) + '</a>' : '') +
+            '<span class="cq-chip !whitespace-normal">' + esc(article.topicName) + '</span></div>' +
+            '<h1 class="font-display text-3xl sm:text-4xl font-bold leading-tight mt-5">' + esc(title) + '</h1>' +
+            '<p class="text-lg text-base-content/65 leading-relaxed mt-5">' + esc(description) + '</p>' +
+            '<div class="text-sm text-base-content/60 space-y-1 mt-5"><p>' + labels.by + ' <a class="link" href="/about#guides"' +
+            (lang === 'fr' ? ' hreflang="en"' : '') + '>CanQuery</a> · ' + labels.published + ' ' + time(article.published) + '</p>' +
+            '<p>' + labels.updated + ' ' + time(article.updated) + '</p><p>' + labels.verified + ' ' + time(article.verified) + '</p></div>' +
+            languageLink +
             '<div class="cq-article mt-8">' + article.bodyHtml + '</div>' +
             '<p class="mt-8"><a class="btn btn-primary h-auto py-2" href="' + esc(article.explore) + '">' + (article.view === 'download' ? labels.download : labels.explore) + '</a></p>' +
             '<p class="mt-4"><a class="link" href="' + article.dataset + '">' + labels.source + '</a></p>' +
@@ -86,7 +107,7 @@ function resolveBlogPage(pathname) {
             relatedSection(article, labels) + '</article>';
     } else {
         body += '<h1 class="font-display text-4xl font-bold">' + title + '</h1><p class="mt-4">' + description + '</p>' +
-            '<p class="mt-4">' + languageLink + '</p><div class="space-y-5 mt-8">' +
+            languageLink + '<div class="space-y-5 mt-8">' +
             listArticles({ lang }).map(item => '<article class="cq-card p-6"><p class="cq-chip !whitespace-normal">' + esc(item.placeName || item.topicName) +
                 '</p><h2 class="text-xl font-semibold mt-3"><a href="' + item.path + '">' + esc(item.title) +
                 '</a></h2><p class="mt-3">' + esc(item.description) + '</p></article>').join('') + '</div>';

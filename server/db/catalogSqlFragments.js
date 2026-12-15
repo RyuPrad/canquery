@@ -86,10 +86,12 @@ const match = {
 const withinCap = (value, digits, type, cap) => `CASE
               WHEN coalesce(${value}, '') ~ '^\\d{1,${digits}}$' THEN (${value})::${type} <= ${cap}::${type}
               ELSE coalesce(${value}, '') !~ '^\\d+$' END`;
+// Both resource_id columns are primary keys. Reading each set once keeps
+// the recrawl and IndexNow scans inexpensive even on a large catalogue.
 function dataBearingResource({ csvCap, xlsxCap, maxRows, maxCols }) {
     return `(r.datastore_active
-     OR EXISTS (SELECT 1 FROM ingested_resources ir WHERE ir.resource_id = r.id AND ir.status = 'ready')
-     OR EXISTS (SELECT 1 FROM resource_maps rm WHERE rm.resource_id = r.id)
+     OR r.id IN (SELECT ir.resource_id FROM ingested_resources ir WHERE ir.status = 'ready')
+     OR r.id IN (SELECT rm.resource_id FROM resource_maps rm)
      OR (r.format IN ('CSV', 'XLSX', 'XLS')
          AND NOT (r.format = 'CSV' AND split_part(coalesce(r.url, ''), '?', 1) ~* '\\.zip$')
          AND (r.size_bytes IS NULL OR r.size_bytes <= CASE WHEN r.format = 'CSV' THEN ${csvCap}::bigint ELSE ${xlsxCap}::bigint END)
@@ -98,22 +100,37 @@ function dataBearingResource({ csvCap, xlsxCap, maxRows, maxCols }) {
 }
 
 // The pages a search engine may index (services/indexPolicy.js is the same
-// rule in JavaScript). A resource page: a live DataStore table, or a prepared
-// copy that is pinned; an unpinned copy lasts a day without use, so it never
-// counts (HAS_TABLE above counts it, for the catalogue's "queryable" filter).
-// A dataset page: at least one such resource, or an id the caller passes
-// (datasets a guide or a hub is about). Uncorrelated sets, hashed once.
-const INDEXABLE_RESOURCE_IDS = `SELECT tr.id FROM resources tr WHERE tr.datastore_active
+// rule in JavaScript). Only the resource page carries the map guide. Its
+// parent dataset must still qualify on its own through a stable table, a
+// published article or a hub. Uncorrelated sets, hashed once.
+const STABLE_TABLE_IDS = `SELECT tr.id FROM resources tr WHERE tr.datastore_active
         UNION
         SELECT ti.resource_id FROM ingested_resources ti
         JOIN pinned_resources tp ON tp.resource_id = ti.resource_id
         WHERE ti.status = 'ready'`;
+// Verify just the handful of reviewed ids against the catalogue. A missing
+// layer or field also removes the city's featured link (config/mapGuides.js).
+const guidedMaps = param => `SELECT g.id, g.place, g.reviewed
+    FROM jsonb_to_recordset(${param}::jsonb)
+        AS g(id text, dataset_id text, place text, geometry text, fields jsonb, reviewed timestamptz)
+    JOIN resources file ON file.id = g.id AND file.dataset_id = g.dataset_id
+    JOIN resource_maps m ON m.resource_id = file.id AND m.provider = 'arcgis'
+        AND m.geometry_type = g.geometry AND m.fields @> g.fields
+    WHERE EXISTS (
+        SELECT 1 FROM dataset_places dp JOIN places p ON p.id = dp.place_id
+        WHERE dp.dataset_id = file.dataset_id AND dp.relationship = 'direct' AND p.slug = g.place
+    )`;
+// Verify the layers once per statement. Keep the small set of eligible ids
+// independent of the lastmod join so PostgreSQL can filter before joining.
+const mapGuideCte = param => `reviewed_maps AS MATERIALIZED (${guidedMaps(param)})`;
+const MAP_GUIDE_JOIN = 'LEFT JOIN reviewed_maps guide ON guide.id = r.id';
 const INDEXABLE_RESOURCE = `r.id IN (
-        ${INDEXABLE_RESOURCE_IDS})`;
+        ${STABLE_TABLE_IDS}
+        UNION SELECT id FROM reviewed_maps)`;
 function indexableDataset(idsParam) {
     return `d.id IN (
         SELECT td.dataset_id FROM resources td WHERE td.id IN (
-        ${INDEXABLE_RESOURCE_IDS})
+        ${STABLE_TABLE_IDS})
         UNION
         SELECT unnest(${idsParam}::text[]))`;
 }
@@ -135,10 +152,12 @@ const DATASET_PIN_JOIN = `LEFT JOIN (
         JOIN resources pr ON pr.id = pc.resource_id
         GROUP BY pr.dataset_id
     ) pin ON pin.dataset_id = d.id`;
-// A file's own publisher-reported change when recorded, else its dataset
-// record's; never in the future.
-const RESOURCE_LASTMOD = 'LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed), now())';
+// Start with the file's date, falling back to its dataset. A later map
+// review also changes the page. Clamp future publisher dates to now.
+const RESOURCE_LASTMOD = 'LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), pin.changed, guide.reviewed), now())';
+const CATALOGUE_LASTMOD = 'LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), guide.reviewed), now())';
 const DATASET_LASTMOD = 'GREATEST(d.metadata_modified, pin.changed)';
 
 module.exports = { LEVELS, listParam, upper, selectedPlaceCte, levelFromKinds, DATASET_LEVEL, HAS_TABLE, HAS_MAP, match, dataBearingResource,
-    INDEXABLE_RESOURCE, indexableDataset, RESOURCE_PIN_JOIN, DATASET_PIN_JOIN, RESOURCE_LASTMOD, DATASET_LASTMOD };
+    INDEXABLE_RESOURCE, indexableDataset, RESOURCE_PIN_JOIN, DATASET_PIN_JOIN, RESOURCE_LASTMOD, DATASET_LASTMOD,
+    guidedMaps, mapGuideCte, MAP_GUIDE_JOIN, CATALOGUE_LASTMOD };

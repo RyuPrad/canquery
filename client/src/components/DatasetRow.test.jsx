@@ -15,3 +15,10 @@ test('offers only supported resource actions and keeps links separate', () => {
   expect(document.querySelector('a a')).toBeNull();
   expect(screen.getByRole('link', { name: dataset.title.en })).toHaveAttribute('href', '/datasets/parks');
 });
+
+test('View records and Explore map keep distinct destinations on a shared file', () => {
+  const both = { ...dataset, preview_resources: { map: 'park-map', table: 'park-map' } };
+  render(<MemoryRouter><DatasetRow dataset={both} /></MemoryRouter>);
+  expect(screen.getByRole('link', { name: 'View records' })).toHaveAttribute('href', '/resources/park-map?view=table');
+  expect(screen.getByRole('link', { name: 'Explore map' })).toHaveAttribute('href', '/resources/park-map?view=map');
+});

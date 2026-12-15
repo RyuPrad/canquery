@@ -10,7 +10,7 @@ const { fromPrepared } = require('./rowSamples');
 const { classifyResource } = require('./resourceCapabilities');
 const { resourceVersion } = require('./resourceVersion');
 const { resourcePresentation } = require('./catalogPresentation');
-const { isIndexableResource } = require('./indexPolicy');
+const { hasStableTable } = require('./indexPolicy');
 const preparedSummaries = require('./preparedSummaries');
 const { sampleTable, preparedTable, coverageOf, frequencyOf, buildSummary } = require('./dataSummary');
 const { withinBudget } = require('../utils/timeBudget');
@@ -108,7 +108,7 @@ function resourceSummary(row, { sample = null, prepared = preparedSummaries } = 
 async function datasetSummary(dataset, resources, { readSample = rowSampleQueries.getResourceRowSample, prepared = preparedSummaries } = {}) {
     try {
         const files = Array.isArray(resources) ? resources : [];
-        const target = files.find(isIndexableResource) || null;
+        const target = files.find(hasStableTable) || null;
         let table = null;
         if (target && target.ingest_status === 'ready' && target.pinned) table = prepared.peek(target);
         // A live table: its stored sample, also while a visitor's prepared copy of it lasts. With samples

@@ -44,6 +44,13 @@ test.each(['en', 'fr'])('renders complete %s articles and metadata without any c
         expect(html).toContain('<html lang="' + lang + '">');
         expect(html.match(/<h1\b/g)).toHaveLength(1);
         expect(html).toContain(getArticle(lang, article.slug).bodyHtml);
+        // The server renders the same three date rows as the interactive
+        // guide and keeps the site links in a menu above the guide.
+        expect(page.body).toMatch(/<header\b.*<details\b.*data-cq-sections="true".*<\/details>.*<\/header><main data-cq-blog/);
+        const dates = Array.from(page.body.matchAll(/<time datetime="([\d-]+)">([^<]+)<\/time>/g));
+        expect(dates.map(match => match[1])).toEqual([article.published, article.updated, article.verified]);
+        expect(dates[0][2]).toBe(new Date(article.published + 'T12:00:00Z')
+            .toLocaleDateString(lang + '-CA', { dateStyle: 'long', timeZone: 'UTC' }));
         const homeLabel = lang === 'fr' ? 'Rechercher d’autres données ouvertes canadiennes' : 'Search more Canadian open data';
         const searchMore = article.place ? '/?place=' + encodeURIComponent(article.place) : '/';
         expect(html).toContain('<a class="link" href="' + searchMore + '">' + homeLabel + '</a>');

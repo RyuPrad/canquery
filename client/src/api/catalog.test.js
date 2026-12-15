@@ -3,13 +3,23 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 vi.mock('./client.js', () => ({ getJSON: vi.fn(), postJSON: vi.fn() }));
 
 import { getJSON } from './client.js';
-import { datasetSearchPath, fetchFeaturedPlaces, searchDatasets } from './catalog.js';
+import { datasetSearchPath, fetchFeaturedPlaces, fetchPlace, searchDatasets } from './catalog.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
 describe('catalog API helpers', () => {
+  test('place lookups accept an optional cancellation signal on the existing URL', async () => {
+    const place = { data: { slug: 'guelph-on' } };
+    getJSON.mockResolvedValue(place);
+    await expect(fetchPlace('guelph-on')).resolves.toEqual(place);
+    expect(getJSON).toHaveBeenLastCalledWith('/web-api/v1/places/guelph-on', undefined, { signal: undefined });
+    const signal = new AbortController().signal;
+    await fetchPlace('guelph-on', { signal });
+    expect(getJSON).toHaveBeenLastCalledWith('/web-api/v1/places/guelph-on', undefined, { signal });
+  });
+
   test('collects every featured-place page', async () => {
     getJSON
       .mockResolvedValueOnce({
