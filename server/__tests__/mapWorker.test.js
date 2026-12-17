@@ -16,7 +16,7 @@ jest.mock('../db/mapIndexQueries', () => ({
     acquireWorkerLock: jest.fn(), releaseWorkerLock: jest.fn(),
     recoverOrphanedJobs: jest.fn(), reconcileMissingFeatures: jest.fn(),
     claimJob: jest.fn(), heartbeatJob: jest.fn().mockResolvedValue(true),
-    finishJob: jest.fn(), requeueJob: jest.fn(), failPendingSourceJobs: jest.fn(), getReadyMapState: jest.fn(),
+    finishJob: jest.fn(), requeueJob: jest.fn(), recordSourceFailure: jest.fn(), getReadyMapState: jest.fn(),
     listPmtilesMapObjects: jest.fn(), deletePmtilesMapMetadata: jest.fn(),
     requeueMissingPmtilesMaps: jest.fn()
 }));
@@ -24,6 +24,7 @@ jest.mock('../db/mapIndexQueries', () => ({
 const pool = require('../db/pool');
 const mapQueries = require('../db/mapIndexQueries');
 const { MapSkipError } = require('../services/mapIndexPipeline');
+const { pmtilesCaps } = require('../services/pmtilesMapPipeline');
 const { getSource } = require('../config/catalogSources');
 const { exportUrl } = require('../services/opendatasoftAdapter');
 const { processJob, validateDirectGeoJson } = require('../scripts/map-worker');
@@ -39,6 +40,8 @@ beforeEach(() => {
     mapQueries.heartbeatJob.mockResolvedValue(true);
     mapQueries.getReadyMapState.mockResolvedValue(null);
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 describe('map worker transitions', () => {
     test('lets the indexing transaction make the ready transition atomically', async () => {
@@ -189,27 +192,76 @@ describe('map worker transitions', () => {
         );
     });
 
-    test('isolates an unavailable source and bulk-fails its queue after the probe limit', async () => {
+    test('backs off a portal after failed probes and exhausts only the attempted map', async () => {
+        jest.spyOn(Date, 'now').mockReturnValue(0);
         const error = Object.assign(new Error('connection stalled'), { code: 'DOWNLOAD_RESPONSE_STALL' });
         const options = {
             getResourceById: async () => resource,
             probeGeometry: async () => { throw error; }
         };
         await processJob(job, '00000000-0000-4000-8000-000000000001', options);
-        expect(mapQueries.requeueJob).toHaveBeenCalledWith(
-            pool, job, expect.any(String), expect.stringContaining('DOWNLOAD_RESPONSE_STALL'),
-            expect.any(Date), 'MAP_SOURCE_UNAVAILABLE'
+        expect(mapQueries.recordSourceFailure).toHaveBeenCalledWith(
+            pool, job, expect.any(String), 'toronto-open-data',
+            { error: 'DOWNLOAD_RESPONSE_STALL: connection stalled', exhausted: false, retryAt: new Date(300_000) }
         );
-
+        const probe = { ...job, probe_source_id: 'toronto-open-data' };
+        await processJob(probe, 'worker', options);
+        expect(mapQueries.recordSourceFailure).toHaveBeenLastCalledWith(
+            pool, probe, 'worker', 'toronto-open-data',
+            expect.objectContaining({ exhausted: false, retryAt: new Date(1_800_000) })
+        );
         const finalJob = { ...job, attempts: 3 };
-        mapQueries.finishJob.mockResolvedValue({ status: 'failed' });
         await processJob(finalJob, '00000000-0000-4000-8000-000000000001', options);
-        expect(mapQueries.finishJob).toHaveBeenCalledWith(
-            pool, finalJob, expect.any(String), 'failed', {},
-            'DOWNLOAD_RESPONSE_STALL: connection stalled', 'MAP_SOURCE_UNAVAILABLE'
+        expect(mapQueries.recordSourceFailure).toHaveBeenLastCalledWith(
+            pool, finalJob, expect.any(String), 'toronto-open-data',
+            expect.objectContaining({ exhausted: true, retryAt: new Date(1_800_000) })
         );
-        expect(mapQueries.failPendingSourceJobs).toHaveBeenCalledWith(
-            pool, 'toronto-open-data', 'DOWNLOAD_RESPONSE_STALL: connection stalled', 'MAP_SOURCE_UNAVAILABLE'
+        expect(mapQueries.finishJob).not.toHaveBeenCalled();
+        expect(mapQueries.requeueJob).not.toHaveBeenCalled();
+    });
+
+    test('honors a Socrata 429 and its Retry-After at the publisher boundary', async () => {
+        jest.spyOn(Date, 'now').mockReturnValue(0);
+        const requestImpl = jest.fn((_url, _options, reply) => ({
+            once() {},
+            end() { reply({ statusCode: 429, headers: { 'retry-after': '450' }, destroy() {} }); }
+        }));
+        const options = {
+            maxRetries: 0, requestImpl, lookupImpl: async () => [{ family: 4, address: '93.184.216.34' }]
+        };
+        await processJob({ ...job, candidate: { mode: 'socrata-geojson-pmtiles' } }, 'worker', {
+            getResourceById: async () => resource,
+            buildPmtilesResource: async () => pmtilesCaps().fetchJson('https://example.test/', options)
+        });
+        expect(requestImpl).toHaveBeenCalledTimes(1);
+        expect(mapQueries.recordSourceFailure).toHaveBeenCalledWith(
+            pool, expect.anything(), 'worker', 'toronto-open-data',
+            expect.objectContaining({ exhausted: false, retryAt: new Date(450_000) })
+        );
+    });
+
+    test('a CKAN throttle and a publisher socket timeout defer the portal', async () => {
+        for (const reason of [{ upstreamStatus: 503 }, { cause: { code: 'ETIMEDOUT' } }]) {
+            await processJob(job, 'worker', {
+                getResourceById: async () => resource,
+                probeGeometry: async () => { throw Object.assign(new Error('unavailable'), reason); }
+            });
+        }
+        expect(mapQueries.recordSourceFailure).toHaveBeenCalledTimes(2);
+        expect(mapQueries.requeueJob).not.toHaveBeenCalled();
+    });
+
+    test.each(['storage', 'database', 'upload'])('a %s network error retries one map without blocking its portal', async stage => {
+        const fail = async () => { throw Object.assign(new Error('connection lost'), { code: 'ECONNRESET' }); };
+        await processJob({ ...job, candidate: { mode: 'socrata-geojson-pmtiles' } }, 'worker', {
+            getResourceById: async () => resource,
+            getReadyMapState: stage === 'database' ? fail : async () => stage === 'storage' ? { provider: 'pmtiles' } : null,
+            headObject: fail,
+            buildPmtilesResource: fail
+        });
+        expect(mapQueries.recordSourceFailure).not.toHaveBeenCalled();
+        expect(mapQueries.requeueJob).toHaveBeenCalledWith(
+            pool, expect.anything(), 'worker', 'ECONNRESET: connection lost', expect.any(Date), null
         );
     });
 

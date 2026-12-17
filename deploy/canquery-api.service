@@ -13,7 +13,7 @@ Type=simple
 User=canquery-api
 Group=canquery-api
 WorkingDirectory=/opt/canquery/current/server
-ExecStart=/usr/bin/node server.js
+ExecStart=/usr/bin/python3 -I /usr/local/lib/canquery/runtime-release.py run api
 Environment=NODE_ENV=production
 EnvironmentFile=/etc/canquery/runtime/canquery-api.env
 Restart=on-failure

@@ -6,6 +6,8 @@ const { spawn } = require('node:child_process');
 const { PMTiles, SharedPromiseCache, TileType } = require('pmtiles');
 const metadataPool = require('../db/pool');
 const { fetchPublicJson } = require('./publicJson');
+const { readMapPublisher } = require('./mapPublisher');
+const { recordSourceSuccess } = require('../db/mapIndexQueries');
 const { assertDiskHeadroom } = require('./ingestPipeline');
 const { getSource } = require('../config/catalogSources');
 const {
@@ -55,7 +57,7 @@ function pmtilesCaps(overrides = {}) {
         buildTimeoutMs: finiteCap(overrides.buildTimeoutMs,
             finiteCap(process.env.MAP_PMTILES_TIMEOUT_MS, 30 * 60_000)),
         tippecanoePath: overrides.tippecanoePath || process.env.TIPPECANOE_PATH || 'tippecanoe',
-        fetchJson: overrides.fetchJson || fetchPublicJson,
+        fetchJson: (url, options) => readMapPublisher(() => (overrides.fetchJson || fetchPublicJson)(url, options)),
         storage: overrides.storage || null
     };
 }
@@ -142,7 +144,7 @@ async function downloadSocrataFeatures({ candidate, inputPath, caps, view, sourc
             const payload = await caps.fetchJson(url, {
                 timeoutMs: 60_000,
                 maxBytes: Math.min(caps.maxFileBytes, 128 * 1024 * 1024),
-                maxRetries: 2,
+                maxRetries: 0,
                 userAgent: caps.userAgent
             });
             if (!payload || payload.type !== 'FeatureCollection' || !Array.isArray(payload.features)) {
@@ -351,6 +353,7 @@ async function commitPmtilesMap({ db, resource, job, workerId, result, archive, 
         `, [resource.id, workerId, job.claimed_version, result.featureCount,
             result.vertexCount, result.downloadedBytes]);
         if (queue.rowCount !== 1) throw new Error('map worker lease lost before PMTiles commit');
+        if (queue.rows[0].status === 'ready') await recordSourceSuccess(client, job);
         await client.query('COMMIT');
         return queue.rows[0].status;
     } catch (error) {
@@ -378,7 +381,7 @@ async function buildPmtilesResource(resource, job, workerId, capsRaw = {}, optio
         throw new MapSkipError('PMTiles storage budget has been reached', 'MAP_BUDGET');
     }
     const firstView = await caps.fetchJson(viewUrl(source, datasetId), {
-        timeoutMs: 30_000, maxBytes: 8 * 1024 * 1024, maxRetries: 2,
+        timeoutMs: 30_000, maxBytes: 8 * 1024 * 1024, maxRetries: 0,
         userAgent: caps.userAgent
     });
     const startVersion = directMapVersion(firstView, source, expectedRows);
@@ -406,7 +409,7 @@ async function buildPmtilesResource(resource, job, workerId, capsRaw = {}, optio
         }
         const archive = await inspectArchive(outputPath);
         const finalView = await caps.fetchJson(viewUrl(source, datasetId), {
-            timeoutMs: 30_000, maxBytes: 8 * 1024 * 1024, maxRetries: 2,
+            timeoutMs: 30_000, maxBytes: 8 * 1024 * 1024, maxRetries: 0,
             userAgent: caps.userAgent
         });
         if (directMapVersion(finalView, source, expectedRows) !== startVersion) {

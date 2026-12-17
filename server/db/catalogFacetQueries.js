@@ -1,6 +1,6 @@
 const pool = require('./pool');
 const { searchExpression } = require('../services/localSearch');
-const { selectedPlaceCte, levelFromKinds, HAS_TABLE, HAS_MAP, match } = require('./catalogSqlFragments');
+const { selectedPlaceCte, PLACE_LEVELS, HAS_TABLE, HAS_MAP, match } = require('./catalogSqlFragments');
 
 // Facet counts are shared and cached, so one slow combination must not hold a
 // connection for long or compile JIT code on every miss.
@@ -87,10 +87,7 @@ WHERE ${where('keyword')}
 GROUP BY k.value` : '';
 
     const sql = `WITH ${ctes.length ? 'RECURSIVE ' + ctes.join(',\n') + ',\n' : ''}place_levels AS (
-    SELECT dp.dataset_id, ${levelFromKinds('p.kind')} AS level
-    FROM dataset_places dp JOIN places p ON p.id = dp.place_id
-    WHERE dp.relationship = 'direct'
-    GROUP BY dp.dataset_id
+    ${PLACE_LEVELS}
 ), base AS MATERIALIZED (${pruned ? '\n    SELECT * FROM (' : ''}
     SELECT d.id, o.name AS org_name,
            coalesce(d.jurisdiction, pl.level) AS level,

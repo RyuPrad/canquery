@@ -9,8 +9,8 @@ Placeholders to substitute: `<your-domain>` (the public hostname), `<password>`
 (a generated DB password), `<contact-email>` (a polite contact for the upstream
 User-Agent).
 
-Prerequisites: Node 22 (CI pins 22.22.1), PostgreSQL 16 with PostGIS 3.5, and
-nftables on the target host.
+The target host needs Node 22 (CI pins 22.22.1), Python 3, systemd,
+PostgreSQL 16 with PostGIS 3.5 and nftables.
 
 ## 1. Deployment ownership and verified releases
 
@@ -28,8 +28,8 @@ selected release's runbook for those coordinated operations. Historical
 `opencanada` names may remain where installed; they are not fresh-install paths.
 
 The remaining infrastructure examples describe the individual subsystems. Adapt
-their paths to the sealed `/opt/canquery/current` release and external private
-configuration; never replay fresh database/user setup against an existing host.
+their paths to the independent immutable service links and external private
+configuration. Never replay fresh database/user setup against an existing host.
 
 ## 2. Database
 
@@ -47,7 +47,7 @@ never copy a whole historical environment over a running service's settings:
 ```
 NODE_ENV=production
 PORT=3100
-CANQUERY_DATABASE_URL=postgres://canquery:<password>@127.0.0.1:5432/canquery
+CANQUERY_DATABASE_URL=postgres://<service-login>:<password>@127.0.0.1:5432/canquery
 CKAN_USER_AGENT=canquery/1.0 (<contact-email>)
 CORS_ALLOWED_ORIGINS=https://<your-domain>
 STORE_BUDGET_GB=15
@@ -65,10 +65,11 @@ MAP_STORE_DATA_PATH=<readable-path-on-postgres-filesystem>
 MAP_R2_BUDGET_GB=100
 ```
 
-PMTiles uses two bucket-scoped S3 credentials. Copy the provided example files
-to `/etc/canquery-map-read.env` and `/etc/canquery-map-write.env`, fill them
-without shell history. Keep them root-owned mode `0600` for systemd to load;
-the API and map worker must use separate Unix identities and cannot read each
+PMTiles uses two bucket-scoped S3 credentials. Put the read settings in
+`/etc/canquery/runtime/canquery-api.env` and the write settings in
+`/etc/canquery/runtime/canquery-map.env`. Avoid shell history.
+Keep them root-owned mode `0600` for systemd to load.
+The API and map worker must use separate Unix identities and cannot read each
 other's credential files. Grant the API credential Object Read only and the
 worker credential Object Read & Write only. Keep the R2 bucket private: no public development URL,
 custom domain, or browser CORS policy is required.
@@ -78,8 +79,24 @@ at the release's reviewed database boundary, with its explicit private database
 configuration and the deployment account:
 
 ```bash
-sudo -u canquery-deploy npm run migrate --prefix /opt/canquery/staging/<commit>/server
+sudo -u canquery-deploy /usr/bin/node --env-file=/etc/canquery/runtime/owner.env \
+  "$RELEASE_FINAL/server/scripts/migrate.js"
 ```
+
+The owner environment must be readable only by the deployment identity.
+Check the target database and release before running the migrator. Apply
+the [reviewed database grants](database/README.md) before starting consumers.
+
+For 057 and 058, pause scheduled source syncs and allow in-flight syncs and
+the old map worker to finish before stopping that worker. Migration 057 seeds
+the portal cooldowns from pending retries once. Apply both migrations and
+their grants, start the new map worker and check queue ages against
+`public.map_job_schedule`. Deploy the [observer](component-monitoring.md)
+separately after its read-only query succeeds. Restart the API on the new
+release and verify the three versions before resuming schedules. No ingest
+restart is needed for these schema additions on an already pinned host.
+Keep both migrations on rollback. An older map worker can fail other maps
+on the same portal, so keep it stopped until a compatible build is ready.
 
 ## 3. Firewalls
 
@@ -104,7 +121,7 @@ systemctl enable --now canquery-egress-firewall
 nft list table inet canquery_egress
 ```
 
-The template matches Unix user `canquery`, permits established reverse-proxy
+The template matches `canquery-api`, `canquery-ingest` and `canquery-map`, permits established reverse-proxy
 traffic, loopback DNS/PostgreSQL on ports 53 and 5432/5433, then rejects new
 private-network destinations. If the deployment uses a different Unix user,
 change both the systemd `User`/`Group` and nftables `meta skuid` value. If
@@ -115,14 +132,21 @@ firewall reloads replace the rules atomically.
 
 ## 4. systemd units
 
-The repo ships templates in `deploy/`. They assume the app lives at
-`/home/canquery/canquery` and runs as user `canquery`; adjust if yours differs.
+Follow [independent service versions](immutable-releases.md#independent-service-versions)
+before installing the templates in `deploy/`. The units require the reviewed
+root-owned launcher at `/usr/local/lib/canquery/runtime-release.py`, separate
+private environments and direct links `current`, `ingest-current` and
+`map-current` under `/opt/canquery`. These commands assume a new installation
+with the template names and all prerequisites already in place.
 
 ```bash
 cp deploy/canquery-api.service deploy/canquery-worker.service deploy/canquery-map-worker.service /etc/systemd/system/
+systemd-analyze verify /etc/systemd/system/canquery-{api,worker,map-worker}.service
 systemctl daemon-reload
 systemctl enable --now canquery-api canquery-worker canquery-map-worker
-curl -s http://127.0.0.1:3100/healthz   # expect {"ok":true,...}
+curl -fsS http://127.0.0.1:3100/readyz
+/usr/bin/python3 -I /usr/local/lib/canquery/runtime-release.py verify \
+  --api "$API_SHA" --ingest "$INGEST_SHA" --map "$MAP_SHA"
 ```
 
 `canquery-api` serves the API + SPA; `canquery-worker` drains the ingest queue;
@@ -139,7 +163,7 @@ Confirm the configured filesystem anchor is readable by the app user before
 starting the worker:
 
 ```bash
-sudo -u canquery stat -f <readable-path-on-postgres-filesystem>
+sudo -u canquery-ingest stat -f <readable-path-on-postgres-filesystem>
 ```
 
 Calgary PMTiles additionally require Tippecanoe 2.79.0, pinned to immutable
@@ -151,25 +175,26 @@ unversioned package at deploy time.
 
 ## 5. First harvest and place index
 
-Dev-sized runs use `--limit`. The full catalogue harvest (~50k datasets, hours,
-polite concurrency 2) should be run once under the app user (a tmux/screen
-session is handy):
+Dev-sized runs use `--limit`. The first full catalogue harvest can take
+hours. Run it under the deployment identity with its private environment.
+The pinned map worker drains the queue on its own.
 
 ```bash
-sudo -u canquery node /home/canquery/canquery/server/scripts/catalog-sync.js --limit 500   # warm-up
-sudo -u canquery node /home/canquery/canquery/server/scripts/catalog-sync.js               # full run (resumable)
+cd /opt/canquery/current/server
+owner=(sudo -u canquery-deploy /usr/bin/node --env-file=/etc/canquery/runtime/owner.env)
+"${owner[@]}" scripts/catalog-sync.js --limit=500
+"${owner[@]}" scripts/catalog-sync.js
 
 # Import the versioned Statistics Canada SGC hierarchy, then validate and sync
 # every enabled municipal/source adapter.
-sudo -u canquery npm run sync:places --prefix /home/canquery/canquery/server
-sudo -u canquery npm run sync:municipal --prefix /home/canquery/canquery/server
-sudo -u canquery npm run maps:drain --prefix /home/canquery/canquery/server
+"${owner[@]}" scripts/sync-places.js
+"${owner[@]}" scripts/sync-municipal-sources.js
 # Inspect failed map jobs for one source; add --apply only after its upstream
 # endpoint has been verified from the production host.
-sudo -u canquery npm run maps:retry-source --prefix /home/canquery/canquery/server -- --source=<source-id>
+"${owner[@]}" scripts/retry-map-source.js --source="$SOURCE_ID"
 ```
 
-Use `npm run sync:source -- --source=<source-id> --dry-run` before enabling a new
+Use `"${owner[@]}" scripts/sync-source.js --source="$SOURCE_ID" --dry-run` before enabling a new
 source. Adapters retain publisher-specific licences and only publish resources
 they can identify safely. Spatial ArcGIS leaf layers use bounded upstream
 viewports; configured CKAN GeoJSON DataStore resources are queued for a bounded
@@ -188,36 +213,67 @@ on count drift, duplicate or missing package ids, truncated pages, or records
 outside the configured organization. Keep publisher and record-level licence
 rules explicit for each municipal organization.
 
+Each publishing municipal sync holds a session advisory lock for its own
+source through discovery and publication. A second run for the same source
+reports `skipped: busy` without starting a receipt. Dry runs skip the lock
+and make no catalogue changes. A successful run completes its receipt in
+the publication transaction. After connection loss only its unfinished
+receipt can be retried. Check unfinished receipts against active sessions
+after a process crash. Health uses the latest completed run.
+
+When ArcGIS returns ambiguous service or layer metadata, check the portal
+and the source-scoped dry run. Failed reads preserve known identities and
+count towards the existing failure limit. A well-formed service listing
+that proves a layer is gone still uses the normal guarded sweep.
+
 ## 6. Cron jobs
 
-Install a small wrapper that drops to the app user and logs to its home, then the
-cron drop-in:
+Scheduled jobs follow the API release on their next invocation. A job that
+is already running stays in the directory it entered. Check both installed
+wrappers, their allowlists and the active schedule when switching from a
+checkout. Keep the installed schedules and any local identity or path
+overrides. Coordinate a change of sync code with the drain in section 2.
+
+For a new installation, keep the two wrappers root-owned, with mode `0750`.
+Create a private, root-owned log directory and arrange log rotation. Use
+deployment-owner-only mode `0600` files for the ordinary settings and the
+separate map write credential. The latter is loaded only for map pruning.
+Review the optional jobs in the cron template before enabling any of them.
 
 ```bash
+install -d -m 0700 -o root -g root /var/log/canquery-jobs
 cat > /usr/local/sbin/canquery-run-job.sh <<'EOF'
 #!/bin/sh
-# usage: canquery-run-job.sh <script-basename-without-.js>
-JOB="$1"
-LOG="/home/canquery/logs/${JOB}.log"
-touch "$LOG" && chown canquery:canquery "$LOG"
-exec su -s /bin/sh canquery -c \
-  "cd /home/canquery/canquery/server && node scripts/${JOB}.js >> $LOG 2>&1"
+set -eu
+umask 077
+[ "$#" -eq 1 ] || exit 64
+case "$1" in
+  catalog-sync|incremental-sync|sync-municipal-sources|evict-store|seed-top100) ;;
+  indexnow-submit|sample-resource-rows|build-lmia-history|load-oas-amounts) ;;
+  sync-search-console|build-search-growth-report) ;;
+  *) exit 64 ;;
+esac
+cd -P /opt/canquery/current/server
+exec >> "/var/log/canquery-jobs/$1.log" 2>&1
+# The private report uses mode 0640 for its authorized reader group.
+if [ "$1" = build-search-growth-report ]; then umask 027; fi
+exec /usr/sbin/runuser -u canquery-deploy -- /usr/bin/node \
+  --env-file=/etc/canquery/runtime/owner.env "scripts/$1.js"
 EOF
-chmod +x /usr/local/sbin/canquery-run-job.sh
+chmod 0750 /usr/local/sbin/canquery-run-job.sh
 cat > /usr/local/sbin/canquery-run-map-job.sh <<'EOF'
 #!/bin/sh
 set -eu
-set -a
-. /etc/canquery-map-write.env
-set +a
-JOB="$1"
-LOG="/home/canquery/logs/${JOB}.log"
-touch "$LOG" && chown canquery:canquery "$LOG"
-exec su -s /bin/sh canquery -c \
-  "cd /home/canquery/canquery/server && node scripts/${JOB}.js >> $LOG 2>&1"
+umask 077
+[ "$#" -eq 1 ] && [ "$1" = prune-map-objects ] || exit 64
+cd -P /opt/canquery/current/server
+exec /usr/sbin/runuser -u canquery-deploy -- /usr/bin/node \
+  --env-file=/etc/canquery/runtime/owner.env \
+  --env-file=/etc/canquery/runtime/owner-map.env scripts/prune-map-objects.js \
+  >> /var/log/canquery-jobs/prune-map-objects.log 2>&1
 EOF
 chmod 0750 /usr/local/sbin/canquery-run-map-job.sh
-cp deploy/canquery.cron.d /etc/cron.d/canquery
+install -m 0644 -o root -g root "$RELEASE_FINAL/deploy/canquery.cron.d" /etc/cron.d/canquery
 ```
 
 Schedule (see `deploy/canquery.cron.d`): `catalog-sync` daily, `incremental-sync`
@@ -327,13 +383,15 @@ node scripts/authorize-search-console.js \
   --output /private/path/canquery-gsc-oauth.json
 
 # Securely copy that output to GSC_OAUTH_PATH on the server, then run there:
-sudo -u canquery npm run gsc:sync --prefix /home/canquery/canquery/server -- --days=90
-sudo -u canquery npm run gsc:report --prefix /home/canquery/canquery/server
+cd /opt/canquery/current/server
+owner=(sudo -u canquery-deploy /usr/bin/node --env-file=/etc/canquery/runtime/owner.env)
+"${owner[@]}" scripts/sync-search-console.js --days=90
+"${owner[@]}" scripts/build-search-growth-report.js
 ```
 
 To compare a release against a frozen period, pass `--start YYYY-MM-DD`,
 `--end YYYY-MM-DD`, `--compare-start YYYY-MM-DD`, and `--compare-end YYYY-MM-DD`
-after `npm run gsc:report --`. Both periods must have the same length (1–90
+after `scripts/build-search-growth-report.js`. Both periods must have the same length (1–90
 days), cannot overlap, and cannot extend beyond imported finalized data.
 Every report breakdown uses the selected current period. Imported-day counts
 make gaps visible; missing dates are not confirmed zero traffic.
@@ -470,6 +528,6 @@ The database can stay; it lives in its own role/db and is safe to leave in place
 
 ### Idle table expiry
 
-`STORE_IDLE_TTL_HOURS` is an integer from 0 through 876000, default 24; 0 disables inactivity expiry while keeping budget enforcement. It is read by each scheduled `evict-store` invocation. The schedule uses the existing application-user wrapper and skips a busy store lock. Expiry affects only unpinned ready table snapshots; active readers and pending/running refresh jobs are protected. Metadata and Map visits do not renew table retention. Successful local row/aggregate/profile/export reads renew it, including cached responses. A visible Table/Chart view calls bodyless `POST /api/v1/resources/:id/activity` immediately and every five minutes. This returns 204 for a renewed ready snapshot, 409 without one, or 404 for an unknown resource; it is no-store, rate limited and creates no job or popularity event.
+`STORE_IDLE_TTL_HOURS` is an integer from 0 through 876000, default 24; 0 disables inactivity expiry while keeping budget enforcement. It is read by each scheduled `evict-store` invocation. The schedule uses the existing deployment-owner wrapper and skips a busy store lock. Expiry affects only unpinned ready table snapshots; active readers and pending/running refresh jobs are protected. Metadata and Map visits do not renew table retention. Successful local row/aggregate/profile/export reads renew it, including cached responses. A visible Table/Chart view calls bodyless `POST /api/v1/resources/:id/activity` immediately and every five minutes. This returns 204 for a renewed ready snapshot, 409 without one, or 404 for an unknown resource; it is no-store, rate limited and creates no job or popularity event.
 
 For rollout, verify backups and the exact release, deploy the API/client with expiry explicitly set to 0, then run `STORE_IDLE_TTL_HOURS=24 node scripts/evict-store.js --dry-run` as the application user. This preview performs no cleanup or run-history writes. After reviewing the candidate/pin/active counts and bytes, set 24 and install the 15-minute schedule. Observe at least two scheduled runs; zero candidates is a valid result. A returning visitor uses normal preparation or the original download when a copy has expired. To disable expiry, set 0; no API restart or schema rollback is required. Preserve budget/floor settings and the existing disk-recovery protections. Restore the previous schedule before rolling back the release. Cache removals are not undone by a code rollback.

@@ -45,8 +45,47 @@ async function releaseCatalogSyncLock(client) {
     }
 }
 
+// Separate two-key namespace from the federal sync and the workers. Keep the
+// session through discovery and publication, without an open transaction
+// during network I/O. Never return an uncertain session lock to the pool.
+async function withMunicipalSyncLock(pool, sourceId, publish) {
+    const client = await pool.connect();
+    const keys = [0x6d756e69, sourceId]; // "muni" / portal
+    let reusable = false;
+    const session = {
+        lost: null,
+        assertConnected() {
+            if (this.lost) throw this.lost.error;
+        }
+    };
+    const disconnected = error => { session.lost ||= { error, at: new Date() }; };
+    async function unlock() {
+        session.assertConnected();
+        const result = await client.query('SELECT pg_advisory_unlock($1, hashtext($2)) AS released', keys);
+        if (!result.rows[0].released) throw new Error('municipal sync lost its source lock');
+        reusable = true;
+    }
+    client.on('error', disconnected);
+    try {
+        const lock = await client.query('SELECT pg_try_advisory_lock($1, hashtext($2)) AS acquired', keys);
+        if (!lock.rows[0].acquired) {
+            reusable = true;
+            return { source_id: sourceId, skipped: 'busy' };
+        }
+        try {
+            return await publish(client, session);
+        } finally {
+            await unlock();
+        }
+    } finally {
+        client.off('error', disconnected);
+        client.release(!reusable || Boolean(session.lost));
+    }
+}
+
 module.exports = {
     CATALOG_SYNC_LOCK_KEYS,
     acquireCatalogSyncLock,
-    releaseCatalogSyncLock
+    releaseCatalogSyncLock,
+    withMunicipalSyncLock
 };

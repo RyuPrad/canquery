@@ -184,12 +184,12 @@ async function layerGone(fetchJson, layer, http, cache) {
         if (cache) cache.set(service.root, answer);
     }
     const result = await answer;
-    if (!result.ok || serviceError(result.value) || !describesService(result.value)) return false;
+    const ids = [layer.id, service.layerId].filter(id => id != null).map(Number);
+    if (!result.ok || serviceError(result.value) || !describesService(result.value, new Set(ids.map(String)))) return false;
     const listed = array(result.value.layers).concat(array(result.value.tables))
         .map(entry => Number(entry && entry.id))
         .filter(id => Number.isInteger(id) && id >= 0);
     if (listed.length === 0) return false;
-    const ids = [layer.id, service.layerId].filter(id => id != null).map(Number);
     return ids.length > 0 && !ids.some(id => listed.includes(id));
 }
 
@@ -332,10 +332,15 @@ function selectedFields(metadata) {
     return wanted;
 }
 
+function isNonLeaf(type) {
+    return type.includes('group layer') || type.includes('annotation') ||
+        ['raster layer', 'mosaic layer', 'tile layer'].includes(type);
+}
+
 function serviceIsLeaf(metadata) {
-    const type = collapse(metadata && metadata.type).toLowerCase();
-    if (type.includes('group layer') || type.includes('annotation')) return false;
-    return Boolean(GEO_TYPES[metadata && metadata.geometryType]) || type === 'table';
+    const type = typeof metadata?.type === 'string' ? collapse(metadata.type).toLowerCase() : '';
+    if (!type || isNonLeaf(type)) return false;
+    return type === 'table' || (typeof metadata.geometryType === 'string' && Object.hasOwn(GEO_TYPES, metadata.geometryType));
 }
 
 function formatForDirectItem(record, item) {
@@ -477,7 +482,15 @@ async function enrichRecord(record, source, options = {}) {
             return { status: 'excluded', reason: 'layer-gone', externalId: canonicalKey(identity) };
         }
         if (apiError) return { status: 'failed', error: new Error('ArcGIS layer error ' + (apiError.code || '') + ': ' + apiError.message) };
-        if (!serviceIsLeaf(metadata)) return { status: 'excluded', reason: 'non-leaf-layer', externalId: canonicalKey(identity) };
+        // An empty or partial response says nothing about whether a stored
+        // layer was withdrawn. Only a confirmed non-leaf can be swept.
+        const type = typeof metadata?.type === 'string' ? collapse(metadata.type).toLowerCase() : '';
+        if (isNonLeaf(type)) return { status: 'excluded', reason: 'non-leaf-layer', externalId: canonicalKey(identity) };
+        if (!serviceIsLeaf(metadata) || !Array.isArray(metadata.fields) ||
+            metadata.fields.some(field => typeof field?.name !== 'string' || !field.name.trim())) {
+            if (record[KNOWN] === false) return { status: 'excluded', reason: 'layer-unreadable', externalId: canonicalKey(identity) };
+            return { status: 'failed', error: new Error('ArcGIS response did not describe the layer') };
+        }
     }
 
     let format = layer ? 'CSV' : rootLink ? rootLink.format : formatForDirectItem(record, item);
@@ -673,10 +686,35 @@ function failedRecords(record, stored, error) {
     }, { failed: true, error }));
 }
 
-// A root answer describes the service only when it names its layers or tables, even as empty or null (a
-// tile-only service answers "layers": null); an answer without either key says nothing about them.
-function describesService(metadata) {
-    return Boolean(metadata) && typeof metadata === 'object' && ('layers' in metadata || 'tables' in metadata);
+// An item-level key can be the only record of a real table or map. Don't
+// replace it with a link during a republish. Only an explicit tile-only
+// answer can confirm a stored link when both lists are empty.
+function describesService(metadata, stored) {
+    if (!metadata || typeof metadata !== 'object' || !('layers' in metadata || 'tables' in metadata)) return false;
+    const lists = [metadata.layers, metadata.tables].filter(list => list != null);
+    if (!lists.every(Array.isArray)) return false;
+    const entries = lists.flat();
+    if (!entries.length) {
+        if (!stored?.size) return true;
+        return stored.size === 1 && stored.has('item') &&
+            collapse(metadata.capabilities).split(',').some(value => value.trim().toLowerCase() === 'tilesonly');
+    }
+    const seen = new Set();
+    for (const entry of entries) {
+        const id = entry?.id;
+        if (typeof id !== 'number' && !(typeof id === 'string' && /^\d+$/.test(id))) return false;
+        const number = Number(id);
+        if (!Number.isSafeInteger(number) || number < 0 || seen.has(number)) return false;
+        seen.add(number);
+    }
+    // A null sibling list cannot establish a deletion or resolve an item
+    // to its sole layer. Fully identified numbered layers can still load.
+    if (metadata.layers === null || metadata.tables === null) {
+        for (const key of stored || []) {
+            if (key === 'item' || !seen.has(Number(key))) return false;
+        }
+    }
+    return true;
 }
 
 async function expandServiceRecords(records, source, options = {}) {
@@ -747,7 +785,7 @@ async function expandServiceRecords(records, source, options = {}) {
         const known = entry.known;
         const answer = entry.service.layerId == null ? metadataByIndex.get(entry.index) : { ok: true, value: { layers: [] } };
         const apiError = answer.ok ? serviceError(answer.value) : null;
-        const unreadable = !answer.ok || apiError || (entry.service.layerId == null && !describesService(answer.value));
+        const unreadable = !answer.ok || apiError || (entry.service.layerId == null && !describesService(answer.value, known));
         if (unreadable) {
             // An ArcGIS error in the answer is the service's own word; a bare HTTP refusal (which a firewall or a
             // proxy can also give) counts only when the item itself is gone or private too.

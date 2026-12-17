@@ -413,13 +413,15 @@ describe('ArcGIS Hub adapter', () => {
         expect(websiteTerms).toEqual({ status: 'excluded', reason: 'restricted-license', externalId: ITEM_ID + ':2' });
     });
 
-    test('rejects group layers instead of presenting them as downloadable tables', async () => {
-        const fetchJson = jest.fn(async url => url.includes('/sharing/rest/content/items/')
-            ? { owner: 'OshawaGIS', type: 'Feature Service' }
-            : { type: 'Group Layer' });
-        const result = await adapter.enrichRecord(record(), getSource('oshawa-hub'), { fetchJson });
-        expect(result).toEqual({ status: 'excluded', reason: 'non-leaf-layer', externalId: ITEM_ID + ':2' });
-    });
+    test.each(['Group Layer', 'Annotation Layer', 'Raster Layer', 'Mosaic Layer', 'Tile Layer'])(
+        'a confirmed %s remains excluded even without field metadata', async type => {
+            const fetchJson = jest.fn(async url => url.includes('/sharing/rest/content/items/')
+                ? { owner: 'OshawaGIS', type: 'Feature Service' }
+                : { type });
+            const result = await adapter.enrichRecord(record(), getSource('oshawa-hub'), { fetchJson });
+            expect(result).toEqual({ status: 'excluded', reason: 'non-leaf-layer', externalId: ITEM_ID + ':2' });
+        }
+    );
 
     test('trusts placeholder publishers only on the exact configured HTTPS catalogue host', async () => {
         const source = getSource('coquitlam-hub');
@@ -698,8 +700,14 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         }
     });
 
-    test('a root answer that lists neither layers nor tables is unreadable, so stored layers are kept', async () => {
-        for (const answer of [{ currentVersion: 11 }, { message: 'Forbidden' }]) {
+    test('an empty or incomplete root response protects every stored layer', async () => {
+        for (const answer of [
+            { currentVersion: 11 }, { message: 'Forbidden' }, { layers: [] }, { layers: null, tables: null },
+            { layers: [], tables: [], capabilities: 'Map,TilesOnly' },
+            { layers: [{ id: 0 }, { id: 0 }] }, { layers: [{ id: '00' }], tables: [{ id: 0 }] },
+            { layers: null, tables: [{ id: 1 }] }, { layers: [{ id: 1 }], tables: null },
+            { layers: {} }, { layers: [{ id: 0 }, { id: null }] }, { layers: [{ id: 0 }, { name: 'missing id' }] }
+        ]) {
             const fetchJson = answers({ [ROOT + '?f=json']: answer });
             const records = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
                 fetchJson, knownKeys: [ITEM_ID + ':0', ITEM_ID + ':1']
@@ -743,6 +751,19 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         expect(keys(kept).sort()).toEqual([ITEM_ID + ':0', ITEM_ID + ':1', ITEM_ID + ':item'].sort());
     });
 
+    test('a null sibling listing still admits an unambiguous numbered table', async () => {
+        const source = getSource('oshawa-hub');
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers: null, tables: [{ id: 3 }] },
+            [ROOT + '/3?f=json']: LAYER_JSON
+        });
+        for (const knownKeys of [[], [ITEM_ID + ':3']]) {
+            const [table] = await adapter.expandServiceRecords([serviceRecord()], source, { fetchJson, knownKeys });
+            const result = await adapter.enrichRecord(table, source, { fetchJson });
+            expect(result.value.externalId).toBe(ITEM_ID + ':3');
+        }
+    });
+
     test('a tile-only service, which names its layers as null, is a link when stored and is left out otherwise', async () => {
         const fetchJson = answers({ [ROOT + '?f=json']: { currentVersion: 11, layers: null, tables: null, capabilities: 'Map,TilesOnly' } });
         const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
@@ -766,6 +787,28 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         });
         await expect(adapter.enrichRecord(stored[0], getSource('oshawa-hub'), { fetchJson })).rejects.toThrow('503');
     });
+
+    test.each([
+        null, {}, [], { type: ' ' }, { type: 'Feature Layer' }, { type: 'Problem', message: 'busy' },
+        { type: 'Feature Layer', geometryType: 'esriGeometryUnknown', fields: [] },
+        { type: 'Feature Layer', geometryType: 'esriGeometryPoint' },
+        { type: 'Table' }, { type: 'Table', fields: null }, { type: 'Table', fields: [{}] }
+    ])(
+        'an incomplete layer response %j preserves its stored identity and leaves a new one waiting',
+        async metadata => {
+            const fetchJson = answers({
+                [ROOT + '?f=json']: { layers: [{ id: 0, name: 'Roads' }] },
+                [ROOT + '/0?f=json']: metadata
+            });
+            const source = getSource('oshawa-hub');
+            const [stored] = await adapter.expandServiceRecords([serviceRecord()], source, {
+                fetchJson, knownKeys: [ITEM_ID + ':0']
+            });
+            expect((await adapter.enrichRecord(stored, source, { fetchJson })).status).toBe('failed');
+            const [fresh] = await adapter.expandServiceRecords([serviceRecord()], source, { fetchJson, knownKeys: [] });
+            expect((await adapter.enrichRecord(fresh, source, { fetchJson })).reason).toBe('layer-unreadable');
+        }
+    );
 
     test('an old-form record keeps the renumbering rule to what is stored for its whole item', async () => {
         const fetchJson = answers({ [ROOT + '?f=json']: { layers: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }, { id: 2, name: 'C' }] } });
@@ -874,6 +917,9 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
             { layers: [], tables: [] },
             { layers: null, tables: null, capabilities: 'Map,TilesOnly' },
             { layers: [{ name: 'No id' }], tables: [] },
+            { layers: [{ id: 1 }, { id: null }] },
+            { layers: [{ id: 1 }, { id: '1' }] },
+            { layers: null, tables: [{ id: 1 }] },
             { error: { code: 500, message: 'Error handling service request' } },
             { error: { code: 404, message: 'Service not found' } },
             { currentVersion: 11 },
@@ -1019,8 +1065,8 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         expect(keys(records)).toEqual([ITEM_ID + ':item', ITEM_ID + ':0']);
     });
 
-    test('a tile-only or empty service is a link when stored and is excluded when not', async () => {
-        const fetchJson = answers({ [ROOT + '?f=json']: { currentVersion: 11, layers: [], tables: [] } });
+    test('an explicitly tile-only service with empty lists keeps its link', async () => {
+        const fetchJson = answers({ [ROOT + '?f=json']: { layers: [], tables: [], capabilities: 'Map, TilesOnly' } });
         const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
             fetchJson, knownKeys: [ITEM_ID + ':item']
         });
@@ -1029,6 +1075,20 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         expect(fresh.expansion.no_table_services).toBe(1);
         expect((await adapter.enrichRecord(fresh[0], getSource('oshawa-hub'), { fetchJson })).reason).toBe('no-table-layer');
     });
+
+    test.each([{ layers: [] }, { layers: [], tables: [] }, { layers: null, tables: null }])(
+        'an empty root %j cannot replace a stored item-level map with a link', async metadata => {
+            const source = getSource('oshawa-hub');
+            const fetchJson = answers({ [ROOT + '?f=json']: metadata });
+            const stored = await adapter.expandServiceRecords([serviceRecord()], source, {
+                fetchJson, knownKeys: [ITEM_ID + ':item']
+            });
+            expect(keys(stored)).toEqual([ITEM_ID + ':item']);
+            expect((await adapter.enrichRecord(stored[0], source, { fetchJson })).status).toBe('failed');
+            const fresh = await adapter.expandServiceRecords([serviceRecord()], source, { fetchJson, knownKeys: [] });
+            expect((await adapter.enrichRecord(fresh[0], source, { fetchJson })).reason).toBe('no-table-layer');
+        }
+    );
 
     test('a layer read that errors is a failure unless the error says the service is gone', async () => {
         const fetchJson = answers({ [ROOT + '/0?f=json']: { error: { code: 500, message: 'Unable to complete operation' } } });

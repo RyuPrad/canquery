@@ -1,4 +1,5 @@
 const { track } = require('../utils/runtimeWork');
+const metrics = require('./catalogReadMetrics');
 const { startWarming } = require('../utils/warming');
 const { searchExpression } = require('./localSearch');
 const { readDatasetFacets } = require('../db/catalogFacetQueries');
@@ -30,6 +31,7 @@ function createFacetStore({ freshMs, staleMs, maxEntries, maxBytes }) {
     // background refreshes alike.
     const compute = (key, load) => {
         let pending = inFlight.get(key);
+        if (pending) metrics.count('facetJoined');
         if (!pending) {
             pending = Promise.resolve().then(load).then((value) => {
                 remember(key, value);
@@ -44,11 +46,13 @@ function createFacetStore({ freshMs, staleMs, maxEntries, maxBytes }) {
             const entry = entries.get(key);
             const now = Date.now();
             if (entry && entry.freshUntil > now) {
+                metrics.count('facetHit');
                 entries.delete(key);
                 entries.set(key, entry);
                 return entry.value;
             }
             if (entry && entry.staleUntil > now) {
+                metrics.count('facetStale');
                 // Shutdown waits for the tracked refresh; its failure keeps the old counts.
                 if (mayCompute && !inFlight.has(key)) track(compute(key, load).catch((error) => onRefreshError(error)));
                 return entry.value;
@@ -193,6 +197,7 @@ function shapeDatasetFacets(rows, filters) {
 
 function failed(key, error) {
     const timedOut = error && error.code === '57014';
+    metrics.count(timedOut ? 'facetTimeout' : 'facetError');
     if (timedOut) coolDown(key);
     warn(timedOut ? 'timeout' : 'error' + (error && error.code ? ' ' + error.code : ''));
 }
@@ -201,8 +206,9 @@ const coolingDown = key => (cooldowns.get(key) || 0) > Date.now();
 
 function loader(filters) {
     return async () => {
-        const outcome = await limiter.run(() => readDatasetFacets(filters));
+        const outcome = await limiter.run(() => metrics.time('facetSQL', () => readDatasetFacets(filters)));
         if (outcome.skipped) {
+            metrics.count('facetBusy');
             warn('busy');
             return null;
         }

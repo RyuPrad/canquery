@@ -11,8 +11,8 @@ After=canquery-egress-firewall.service
 Type=simple
 User=canquery-ingest
 Group=canquery-ingest
-WorkingDirectory=/opt/canquery/current/server
-ExecStart=/usr/bin/node scripts/ingest-worker.js
+WorkingDirectory=/opt/canquery/ingest-current/server
+ExecStart=/usr/bin/python3 -I /usr/local/lib/canquery/runtime-release.py run ingest
 Environment=TMPDIR=/tmp
 Environment=NODE_ENV=production
 EnvironmentFile=/etc/canquery/runtime/canquery-ingest.env

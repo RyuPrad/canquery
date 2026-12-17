@@ -7,6 +7,8 @@ const { from: copyFrom } = require('pg-copy-streams');
 const metadataPool = require('../db/pool');
 const indexPool = require('../db/longRunningPool');
 const { downloadToTempFile, sniffCsvMeta } = require('./csvDownload');
+const { readMapPublisher } = require('./mapPublisher');
+const { recordSourceSuccess } = require('../db/mapIndexQueries');
 const { createCsvReadStream } = require('./csvRead');
 const { escapeCsvValue, csvParseOptions } = require('./csvLoad');
 const { assertDiskHeadroom } = require('./ingestPipeline');
@@ -477,14 +479,14 @@ async function indexMapResource(resource, job, workerId, capsRaw = {}, options =
     if (retainedBytes >= caps.storeBudgetBytes) {
         throw new MapSkipError('local map store has reached its ' + caps.storeBudgetBytes + '-byte budget', 'MAP_BUDGET');
     }
-    const { filePath, bytes } = await downloadToTempFile(resource.url, {
+    const { filePath, bytes } = await readMapPublisher(() => downloadToTempFile(resource.url, {
         maxFileBytes: caps.maxFileBytes,
         fetchImpl: caps.fetchImpl,
         userAgent: caps.userAgent,
         stallTimeoutMs: caps.stallTimeoutMs,
         lookupImpl: caps.lookupImpl,
         requestImpl: caps.requestImpl
-    });
+    }));
     try {
         const geoJsonMeta = mode === 'geojson-file' ? await inspectGeoJsonFile(filePath) : null;
         const csvMeta = mode === 'ckan-datastore-csv' ? await sniffCsvMeta(filePath) : null;
@@ -613,6 +615,7 @@ async function indexMapResource(resource, job, workerId, capsRaw = {}, options =
                 RETURNING status
             `, [resource.id, workerId, job.claimed_version, result.featureCount, result.vertexCount, bytes]);
             if (queue.rowCount !== 1) throw new Error('map worker lease lost before commit');
+            if (queue.rows[0].status === 'ready') await recordSourceSuccess(client, job);
             await client.query('COMMIT');
             return {
                 ...result, downloadedBytes: bytes, byteSize: logicalBytes,

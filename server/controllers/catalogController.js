@@ -1,5 +1,6 @@
 const catchAsync = require('../utils/catchAsync');
 const catalogService = require('../services/catalogService');
+const metrics = require('../services/catalogReadMetrics');
 const { envelope } = require('../utils/envelope');
 const { resourceEnvelope, datasetEnvelope } = require('../services/resourceEnvelopes');
 const AppError = require('../utils/AppError');
@@ -23,29 +24,38 @@ const cleanList = (value, name) => {
     return cleaned.length ? cleaned : undefined;
 };
 
+const searchCriteria = ({ q, org, format, keyword, place, source, mappable, level, queryable, sort, lang }) => ({
+    q: cleanStr(q),
+    org: cleanList(org, 'org'),
+    format: cleanList(format, 'format'),
+    keyword: cleanList(keyword, 'keyword'),
+    place: cleanStr(place),
+    source: cleanList(source, 'source'),
+    level: cleanList(level, 'level'),
+    mappable,
+    queryable,
+    sort,
+    lang
+});
+
 const listDatasets = async (req, res) => {
-    const { q, org, format, keyword, place, source, mappable, level, queryable, sort, lang, facets, limit, cursor } = req.query;
-    const result = await catalogService.searchDatasets({
-        q: cleanStr(q),
-        org: cleanList(org, 'org'),
-        format: cleanList(format, 'format'),
-        keyword: cleanList(keyword, 'keyword'),
-        place: cleanStr(place),
-        source: cleanList(source, 'source'),
-        level: cleanList(level, 'level'),
-        mappable,
-        queryable,
-        sort,
-        lang,
-        facets,
-        limit,
-        cursor
-    });
+    const { facets, limit, cursor } = req.query;
+    const criteria = searchCriteria(req.query);
+    const result = await metrics.time(facets ? 'combined' : 'rows',
+        () => catalogService.searchDatasets({ ...criteria, facets, limit, cursor }));
     res.set('Cache-Control', 'public, max-age=300');
     const sources = Array.from(new Set(result.items.flatMap(item => item.provenance.sources.map(source => source.id))));
-    const meta = { sources, search: { query: cleanStr(q) || '', suggestions: result.suggestions } };
+    const meta = { sources, search: { query: criteria.q || '', suggestions: result.suggestions } };
     if ('facets' in result) Object.assign(meta, { total: result.total, facets: result.facets });
     res.json(envelope(result.items, { nextCursor: result.nextCursor, meta }));
+};
+
+const getDatasetFacets = async (req, res) => {
+    const result = await metrics.time('counts', () => catalogService.searchFacets(searchCriteria(req.query)));
+    if (!result) metrics.count('countsUnavailable');
+    // Don't let the browser replay a timeout or a full queue on Retry.
+    res.set('Cache-Control', result ? 'public, max-age=300' : 'no-store');
+    res.json(envelope(result));
 };
 
 const getDataset = async (req, res) => {
@@ -141,6 +151,7 @@ const getOps = async (req, res) => {
 
 module.exports = {
     listDatasets: catchAsync(listDatasets),
+    getDatasetFacets: catchAsync(getDatasetFacets),
     getDataset: catchAsync(getDataset),
     getResource: catchAsync(getResource),
     listOrganizations: catchAsync(listOrganizations),

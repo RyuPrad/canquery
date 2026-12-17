@@ -5,6 +5,7 @@ const pool = require('../db/pool');
 const longRunningPool = require('../db/longRunningPool');
 const { getResourceById } = require('../db/catalogReadQueries');
 const { datastoreSearch } = require('../services/ckanClient');
+const { MapPublisherError, readMapPublisher } = require('../services/mapPublisher');
 const { getSource } = require('../config/catalogSources');
 const { exportUrl: opendatasoftExportUrl } = require('../services/opendatasoftAdapter');
 const {
@@ -25,15 +26,12 @@ const {
     heartbeatJob,
     finishJob,
     requeueJob,
-    failPendingSourceJobs,
-    SOURCE_RETRY_CODE,
+    recordSourceFailure,
     getReadyMapState,
     listPmtilesMapObjects,
     deletePmtilesMapMetadata,
     requeueMissingPmtilesMaps
 } = require('../db/mapIndexQueries');
-
-const SOURCE_FAILURE_CODE = SOURCE_RETRY_CODE || 'MAP_SOURCE_UNAVAILABLE';
 
 const onceMode = process.argv.includes('--once');
 const drainMode = process.argv.includes('--drain');
@@ -67,14 +65,7 @@ function sourceIdFor(resource) {
 }
 
 function isSourceRetryable(error) {
-    if (!error) return false;
-    if (['DOWNLOAD_RESPONSE_STALL', 'DOWNLOAD_BODY_STALL', 'DOWNLOAD_NETWORK'].includes(error.code)) return true;
-    if (error.code === 'DOWNLOAD_HTTP' && [408, 425, 429, 500, 502, 503, 504].includes(Number(error.httpStatus))) {
-        return true;
-    }
-    const networkCodes = ['ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'ENETUNREACH',
-        'EHOSTUNREACH', 'EAI_AGAIN', 'ENOTFOUND', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'];
-    return networkCodes.includes(error.code) || networkCodes.includes(error.cause && error.cause.code);
+    return error instanceof MapPublisherError;
 }
 
 function retryLimit(error) {
@@ -157,7 +148,8 @@ function validateDirectGeoJson(resource, candidate) {
 
 async function probeGeometry(resource) {
     const target = ckanTarget(resource);
-    const probe = await datastoreSearch({ ...target, limit: 0, offset: 0 });
+    // The queue owns retries, including Retry-After, across worker restarts.
+    const probe = await datastoreSearch({ ...target, limit: 0, offset: 0, maxRetries: 0 });
     const fields = Array.isArray(probe && probe.fields) ? probe.fields : [];
     if (!fields.some(field => String(field && field.id).toLowerCase() === 'geometry')) {
         throw new MapSkipError('DataStore has no geometry column', 'MAP_GEOMETRY');
@@ -211,7 +203,7 @@ async function processJob(job, workerId, options = {}) {
         let expectedRows = null;
         let downloadUrl = resource.url;
         if (mode === 'ckan-datastore-csv') {
-            const probe = await (options.probeGeometry || probeGeometry)(resource);
+            const probe = await readMapPublisher(() => (options.probeGeometry || probeGeometry)(resource));
             expectedRows = probe.total;
             if (probe.total > mapCaps(options.caps).maxRows) {
                 throw new MapSkipError('DataStore row count exceeds map cap', 'MAP_ROWS');
@@ -248,20 +240,19 @@ async function processJob(job, workerId, options = {}) {
             } else {
                 await finishJob(pool, job, workerId, 'skipped', {}, detail);
             }
+        } else if (isSourceRetryable(error) && sourceIdFor(resource)) {
+            // A second publisher failure backs off longer even when the probe
+            // was a different map. Only the attempted job spends a retry.
+            const attempts = job.probe_source_id ? Math.max(2, job.attempts) : job.attempts;
+            await recordSourceFailure(pool, job, workerId, sourceIdFor(resource), {
+                error: detail,
+                exhausted: job.attempts >= retryLimit(error),
+                retryAt: retryAt(error, attempts)
+            });
         } else if (job.attempts >= retryLimit(error)) {
-            const sourceRetry = isSourceRetryable(error) && sourceIdFor(resource);
-            const finished = sourceRetry
-                ? await finishJob(pool, job, workerId, 'failed', {}, detail, SOURCE_FAILURE_CODE)
-                : await finishJob(pool, job, workerId, 'failed', {}, detail);
-            if (sourceRetry && finished) {
-                await (options.failPendingSourceJobs || failPendingSourceJobs)(
-                    pool, sourceIdFor(resource), detail, SOURCE_FAILURE_CODE
-                );
-            }
+            await finishJob(pool, job, workerId, 'failed', {}, detail);
         } else {
-            const failureCode = isSourceRetryable(error) && sourceIdFor(resource)
-                ? SOURCE_FAILURE_CODE : error && error.code === 'DOWNLOAD_PENDING'
-                    ? 'DOWNLOAD_PENDING' : null;
+            const failureCode = error && error.code === 'DOWNLOAD_PENDING' ? 'DOWNLOAD_PENDING' : null;
             await requeueJob(
                 pool, job, workerId, detail,
                 retryAt(error, job.attempts), failureCode
@@ -316,8 +307,9 @@ async function main() {
         const missingPmtiles = await reconcileMissingPmtiles();
         if (missingPmtiles.length) console.log('queued ' + missingPmtiles.length + ' PMTiles archive(s) absent from storage');
 
+        const recentSources = new Set();
         while (!stopRequested) {
-            const job = await claimJob(pool, workerId, resourceTarget);
+            const job = await claimJob(pool, workerId, resourceTarget, recentSources);
             if (job) {
                 await processJob(job, workerId);
                 if (onceMode) break;

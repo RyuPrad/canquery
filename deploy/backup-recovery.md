@@ -197,7 +197,14 @@ exist before the first run.
   "recovery_paths": [
     "/etc/canquery/runtime",
     "/etc/canquery/backup",
-    "/etc/canquery/observer.json"
+    "/etc/canquery/observer.json",
+    "/usr/local/lib/canquery/runtime-release.py",
+    "/etc/systemd/system/canquery-api.service",
+    "/etc/systemd/system/canquery-worker.service",
+    "/etc/systemd/system/canquery-map-worker.service",
+    "/opt/canquery/current/release-manifest.json",
+    "/opt/canquery/ingest-current/release-manifest.json",
+    "/opt/canquery/map-current/release-manifest.json"
   ]
 }
 ```
@@ -225,6 +232,16 @@ real source. Do not archive PGDATA, working tables, all of `/var/lib`, or unrela
 shared-host private trees as configuration. Inventory and restore shared mail and
 role state deliberately. Keep required recovery software and a copy of its source
 release independently accessible, too.
+
+After the [worker pin conversion](immutable-releases.md#independent-service-versions),
+add the actual unit paths, drop-ins, launcher and three manifest files to
+the existing recovery inventory in a separate reviewed change. Preserve
+existing recovery references. Record all three full commits before and
+after capture and keep the corresponding source bundles, trusted checksums
+and exact frontend artifacts independently accessible. The top-level
+receipt commit identifies the API. A worker may have a different commit.
+Archive regular files beneath the links, never the links as top-level
+paths. Verify the resulting archive on an isolated host.
 
 Create root-owned mode-0600 `/etc/canquery/backup/r2.env` privately:
 
@@ -408,6 +425,17 @@ it to make a drill pass.
    roles, restore, configuration and validation in the RTO assessment. A dump
    restore duration alone is not service recovery time. Compare against the
    24-hour/4-hour objectives and record any unmet boundary.
+
+For a replacement host, confirm each staged service's manifest and recreate
+its own direct link. Test startup and restart with non-sending fixtures in
+isolation. Check the launcher's version verification before any controlled
+traffic switch. Record which parts of the clock used preinstalled software,
+cached images or retained artifacts. Record configuration staging, database
+checks, loopback readiness and external restoration separately. A local
+database and HTTP rehearsal cannot establish recovery of the public proxy,
+DNS, mail, external providers or map rebuilds. Reconcile actual relation
+sizes with the recorded byte budget after a logical restore. Keep the
+original evidence and review differences before enabling maintenance.
 
 For example, after provisioning the isolated cluster and reconciling its roles,
 restore into newly created databases. These commands must run **on the isolated

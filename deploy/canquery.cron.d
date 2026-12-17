@@ -1,6 +1,6 @@
 # /etc/cron.d/canquery
-# A root cron drop-in whose wrapper drops to the unprivileged app user and logs
-# to its home. Install the wrapper at /usr/local/sbin/canquery-run-job.sh (see
+# A root cron drop-in whose wrappers run each job as the deployment identity
+# from the current release. Install both wrappers in /usr/local/sbin (see
 # DEPLOY.md).
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -22,8 +22,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 15 5 * * * root /usr/local/sbin/canquery-run-job.sh seed-top100
 
 # Remove PMTiles uploads that are no longer referenced after the recovery
-# grace period. This wrapper sources the write environment before dropping
-# privileges; no credential is placed in the cron file.
+# grace period. Only this wrapper loads the map write credential.
 45 4 * * * root /usr/local/sbin/canquery-run-map-job.sh prune-map-objects
 
 # Optional IndexNow submissions after the source syncs. Set INDEXNOW_KEY in

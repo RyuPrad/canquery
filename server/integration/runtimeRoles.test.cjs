@@ -14,7 +14,7 @@ if (!enabled || enabled !== process.env.CANQUERY_DATABASE_URL || enabled !== pro
     const { loadCsvIntoStore } = require('../services/csvLoad');
     const { prepareResource } = require('../services/preparationService');
     const { cleanRetiredTables } = require('../services/retiredIngestTables');
-    const { claimJob: claimMapJob } = require('../db/mapIndexQueries');
+    const { claimJob: claimMapJob, getMapQueueHealth, recordSourceFailure } = require('../db/mapIndexQueries');
     const { listNoindexResourceSitemap, listShownNoindexDatasets, listPolicyNoindexDatasets, listPolicyNoindexResources,
         countSitemapDatasets, countSitemapResources, listDatasetSitemap, listResourceSitemap, listChangedSitemapPages,
         listResourcesForDataset, getResourceById, listPinnedCopies, listPortalDirectory } = require('../db/catalogReadQueries');
@@ -61,6 +61,23 @@ if (!enabled || enabled !== process.env.CANQUERY_DATABASE_URL || enabled !== pro
                 'SELECT * FROM search_console_query_pages LIMIT 0']) {
                 await assert.rejects(client.query(sql), { code: '42501' });
             }
+            // Derived summaries have their own bounded cache. Neither worker
+            // can read or modify it, and the API cannot bypass bounds with DDL.
+            for (const privilege of ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) {
+                const { rows: [access] } = await client.query(
+                    "SELECT has_table_privilege('public.prepared_summary_cache', $1) AS allowed", [privilege]);
+                assert.equal(access.allowed, role === 'canquery_api' && privilege !== 'TRUNCATE');
+            }
+            if (role === 'canquery_ingest') {
+                await assert.rejects(getMapQueueHealth(dbFor(client)), { code: '42501' });
+            } else {
+                assert.equal(typeof (await getMapQueueHealth(dbFor(client))).deferred, 'number');
+            }
+            if (role !== 'canquery_map') {
+                await assert.rejects(client.query('SELECT * FROM map_source_cooldowns LIMIT 0'), { code: '42501' });
+                await assert.rejects(client.query('UPDATE map_source_cooldowns SET needs_probe = false WHERE false'), { code: '42501' });
+            }
+            await assert.rejects(client.query('DELETE FROM map_source_cooldowns WHERE false'), { code: '42501' });
             // Only the deployment owner writes the resource row samples.
             await assert.rejects(client.query(`INSERT INTO resource_row_samples (resource_id, origin, status, checked_version, next_check_at, failure_code)
                 VALUES ('forbidden', 'file', 'failed', 'v', now(), 'error')`), { code: '42501' });
@@ -187,10 +204,21 @@ if (!enabled || enabled !== process.env.CANQUERY_DATABASE_URL || enabled !== pro
         assert.deepEqual(batch.sets[0].map(group => [group.label, group.measures[0].sum]), [['00123', 7], ['00234', 9]]);
     });
     test('map worker claims its queue and transforms geometry without snapshot access', async () => {
+        await admin.query(`UPDATE resources SET raw = '{"source_id":"open-canada"}' WHERE id = $1`, [prefix]);
         await admin.query("INSERT INTO map_index_jobs(resource_id,desired_version,candidate) VALUES ($1,'fixture','{}')", [prefix]);
         const client = await asRole('canquery_map');
-        const claimed = await claimMapJob(dbFor(client), randomUUID(), prefix);
+        const worker = randomUUID();
+        const claimed = await claimMapJob(dbFor(client), worker, prefix);
         assert.equal(claimed.resource_id, prefix);
+        await client.query('BEGIN');
+        try {
+            assert.equal(await recordSourceFailure(client, claimed, worker, 'open-canada', {
+                error: 'fixture', exhausted: false, retryAt: new Date(Date.now() + 300_000)
+            }), true);
+            assert.equal(await claimMapJob(client, worker, prefix), null);
+        } finally {
+            await client.query('ROLLBACK');
+        }
         await client.query('BEGIN');
         await client.query('CREATE TEMP TABLE map_stage(geom geometry(Geometry,4326)) ON COMMIT DROP');
         await client.query('INSERT INTO map_stage VALUES (ST_SetSRID(ST_Point(-79,43),4326))');

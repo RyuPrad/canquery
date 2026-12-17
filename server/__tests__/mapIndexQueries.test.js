@@ -5,7 +5,7 @@ const {
     claimJob,
     finishJob,
     requeueJob,
-    failPendingSourceJobs,
+    recordSourceFailure,
     upsertMapCandidates
 } = require('../db/mapIndexQueries');
 
@@ -53,8 +53,8 @@ describe('versioned map-index queue', () => {
         expect(db.query.mock.calls[1][0]).toContain("candidate->>'expectedBytes'");
         expect(db.query.mock.calls[1][0]).toContain("candidate->>'expectedRows'");
         expect(db.query.mock.calls[1][0]).toContain('NULLS LAST');
-        expect(db.query.mock.calls[1][0]).toContain('next_attempt_at <= now()');
-        expect(db.query.mock.calls[1][0]).toContain('blocker.failure_code');
+        expect(db.query.mock.calls[1][0]).toContain('s.eligible_at <= now()');
+        expect(db.query.mock.calls[1][0]).toContain('public.map_job_schedule');
     });
 
     test('terminal and retry transitions are lease and version guarded', async () => {
@@ -68,10 +68,18 @@ describe('versioned map-index queue', () => {
         expect(db.query.mock.calls[1][0]).toContain('desired_version = $3');
     });
 
-    test('bulk-fails pending jobs for one unavailable source', async () => {
-        const db = { query: jest.fn().mockResolvedValue({ rowCount: 4 }) };
-        await expect(failPendingSourceJobs(db, 'source-a', 'MAP_SOURCE_UNAVAILABLE: timeout')).resolves.toBe(4);
-        expect(db.query.mock.calls[0][0]).toContain("r.raw->>'source_id' = $1");
-        expect(db.query.mock.calls[0][0]).toContain("status = 'failed'");
+    test('only a current lease can set a publisher cooldown', async () => {
+        const db = { query: jest.fn().mockResolvedValue({ rowCount: 0 }) };
+        const job = { resource_id: 'r1', claimed_version: 'v1' };
+        const retryAt = new Date();
+        await expect(recordSourceFailure(db, job, 'worker', 'source-a', {
+            error: 'timeout', exhausted: true, retryAt
+        })).resolves.toBe(false);
+        expect(db.query).toHaveBeenCalledTimes(1);
+        const [sql, params] = db.query.mock.calls[0];
+        expect(sql).toContain("j.status = 'running' AND j.worker_id = $2");
+        expect(sql).toContain('j.desired_version = $3');
+        expect(sql).toContain('INSERT INTO public.map_source_cooldowns');
+        expect(params).toEqual(['r1', 'worker', 'v1', 'source-a', true, 'timeout', 'MAP_SOURCE_UNAVAILABLE', retryAt]);
     });
 });

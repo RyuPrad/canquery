@@ -1,5 +1,5 @@
 import { getJSON, postJSON } from './client.js';
-import { resourceResponse, queryResponse, previewResponse, rowsResponse, listResponse, datasetResponse, datasetListResponse, profileResponse, jobResponse, preparationResponse, chartsResponse, customChartResponse, insightCardsResponse, summaryResponse } from './responseContracts.js';
+import { resourceResponse, queryResponse, previewResponse, rowsResponse, listResponse, datasetResponse, datasetListResponse, datasetFacetsResponse, profileResponse, jobResponse, preparationResponse, chartsResponse, customChartResponse, insightCardsResponse, summaryResponse } from './responseContracts.js';
 import { normalizeResource } from './resourceEnvelope.js';
 import { isInsightCard } from '../utils/chartContract.js';
 
@@ -7,7 +7,7 @@ const DATASET_PARAMS = ['q', 'org', 'format', 'keyword', 'place', 'source', 'lev
 
 // Lists become repeated keys (format=CSV&format=PDF), which the API matches
 // as "any of". The fixed order keeps equivalent requests byte-identical.
-export function datasetSearchPath(params = {}) {
+function datasetPath(path, params) {
   const search = new URLSearchParams();
   for (const key of DATASET_PARAMS) {
     const value = params[key];
@@ -16,11 +16,21 @@ export function datasetSearchPath(params = {}) {
     }
   }
   const query = search.toString();
-  return '/web-api/v1/datasets' + (query ? '?' + query : '');
+  return path + (query ? '?' + query : '');
+}
+
+export function datasetSearchPath(params = {}) {
+  return datasetPath('/web-api/v1/datasets', params);
 }
 
 export function searchDatasets(params = {}, options = {}) {
   return getJSON(datasetSearchPath(params), undefined, { ...options, validate: datasetListResponse });
+}
+
+export async function fetchDatasetFacets(params, { signal } = {}) {
+  const result = await getJSON(datasetPath('/web-api/v1/datasets/search/facets', params), undefined,
+    { signal, validate: datasetFacetsResponse });
+  return result.data;
 }
 
 export function fetchDataset(idOrName) {

@@ -169,21 +169,18 @@ export default function HomePage() {
     };
   }, []);
 
-  // Counts come with the first page: whole-catalogue counts for the quick
-  // filters before a search, then the search's own counts.
-  const request = catalogApiParams(searchState, { lang, facets: true });
+  const request = catalogApiParams(searchState, { lang });
   const requestKey = JSON.stringify(request);
   const { items, meta, loading, loadingMore, error, hasMore, loadMore } = usePaginatedCollection(
     (cursor) =>
       searchDatasets({
         ...request,
-        facets: cursor ? undefined : request.facets,
         limit: filtering ? 20 : 6,
         cursor
       }),
     [requestKey, filtering, retry]
   );
-  const counts = useFacetSnapshot(meta, loading);
+  const counts = useFacetSnapshot(searchState, lang);
   const [shown, applyShown] = useOptimisticSearch(searchState, (next) =>
     setSearchParams(writeCatalogSearch(searchParams, next), { replace: true })
   );
@@ -264,7 +261,18 @@ export default function HomePage() {
           ))}
         </div>
       )}
-      {error && <div className="alert alert-error">{error.message}</div>}
+      {error && (
+        <div className="alert alert-error flex flex-wrap items-center gap-3">
+          <span>{error.message}</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setRetry((value) => value + 1)}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
       {items.length === 0 && !loading && !error && (
         <div className="text-center py-16 space-y-2 cq-fade">
           <MapleLeaf size={34} className="mx-auto text-base-content/15" />
@@ -384,7 +392,7 @@ export default function HomePage() {
                     onToggle={toggle}
                     onFlag={flag}
                     onReset={reset}
-                    onRetry={() => setRetry((value) => value + 1)}
+                    onRetry={counts.retry}
                   />
                 }
               >

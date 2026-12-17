@@ -177,7 +177,7 @@ function describeTable(row) {
 
 function tableKey(table) {
     const columns = createHash('sha256').update(JSON.stringify(table.columns)).digest('base64url').slice(0, 16);
-    return [ENGINE_VERSION, table.tableName, table.ingestedAt, columns].join('|');
+    return [ENGINE_VERSION, autoSums(), table.tableName, table.ingestedAt, table.rowCount, columns].join('|');
 }
 
 const foldLabel = label => String(label).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -978,7 +978,7 @@ function clearCaches() {
 }
 
 module.exports = {
-    ENGINE_VERSION, CHART_LIMIT, TIMEOUTS, BATCH,
+    ENGINE_VERSION, autoSums, CHART_LIMIT, TIMEOUTS, BATCH,
     describeTable, getTableModel, analyzeSnapshot, customChart, isWarm, isCustomWarm, acquireSlot, pinsOf, builderSpec, planBatch, clearCaches,
     cacheStats: () => [modelCache.stats(), selectionCache.stats(), viewCache.stats()]
 };

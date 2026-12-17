@@ -51,14 +51,14 @@ export default function DatasetsPage() {
   const [query, setQuery] = useSearchDraft(search.q, commitQuery);
   const [shown, applyShown] = useOptimisticSearch(search, apply);
   const filtered = hasCatalogCriteria(search) || search.sort !== 'relevance';
-  const request = catalogApiParams(search, { lang, facets: true });
+  const request = catalogApiParams(search, { lang });
   const requestKey = JSON.stringify(request);
   const collection = useCatalogPage(
     (cursor) => searchDatasets({ ...request, limit: PAGE_SIZE, cursor }),
     [requestKey],
     filtered
   );
-  const counts = useFacetSnapshot(collection.meta, collection.loading);
+  const counts = useFacetSnapshot(search, lang, collection.page !== null);
 
   // A page number belongs to the unfiltered list.
   useEffect(() => {
@@ -153,7 +153,7 @@ export default function DatasetsPage() {
             onToggle={toggle}
             onFlag={flag}
             onReset={reset}
-            onRetry={collection.reload}
+            onRetry={counts.retry}
             canReset={filtered || Boolean(query)}
             showPlace
             places={places.rows}

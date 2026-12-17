@@ -250,6 +250,19 @@ describe('chart engine', () => {
         expect(cards.charts[0].fit.card).toBe(true);
     });
 
+    test('an updated row count or sum setting invalidates a warm analysis before a new summary reads it', async () => {
+        const table = tableOf('cleanEvents');
+        await engine.analyzeSnapshot(table);
+        expect(engine.isWarm(table)).toBe(true);
+        expect(engine.isWarm({ ...table, rowCount: table.rowCount + 1 })).toBe(false);
+        try {
+            delete process.env.CHART_AUTO_SUMS;
+            expect(engine.isWarm(table)).toBe(false);
+        } finally {
+            process.env.CHART_AUTO_SUMS = 'all';
+        }
+    });
+
     test('a search keeps the chosen charts and recomputes them on the rows in scope', async () => {
         const table = tableOf('cleanEvents');
         const whole = await engine.analyzeSnapshot(table);

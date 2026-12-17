@@ -25,7 +25,7 @@ class ObservationTests(unittest.TestCase):
                        "app_dir": "/srv/canquery/current", "services": {name: name + ".service" for name in
                        ("api", "preparation", "maps", "mail_auth", "mail_dkim", "mail_certificate")}}
         self.queues = {name: {"eligible_pending": 0, "running": 0, "stale_running": 0,
-                              "oldest_pending_seconds": 0, **({"capacity_failures_last_hour": 0} if name == "preparation" else {"failed_resources": 0})}
+                              "oldest_pending_seconds": 0, **({"capacity_failures_last_hour": 0} if name == "preparation" else {"failed_resources": 0, "deferred": 0})}
                        for name in ("preparation", "maps")}
         self.commercial = dict.fromkeys(observer.COMMERCIAL_METRICS, 0)
         self.ops = {"data": {"jobs": {"full": {"status": "ok"}}}}
@@ -64,6 +64,15 @@ class ObservationTests(unittest.TestCase):
         self.assertFalse(result["maps"]["ok"])
         self.assertTrue(result["availability"]["ok"])
         self.assertTrue(result["preparation"]["ok"])
+
+    def test_map_backoff_is_reported_separately_from_time_waiting_for_the_worker(self):
+        self.queues["maps"].update(deferred=4, eligible_pending=1, oldest_pending_seconds=1800)
+        maps = self.collect()["maps"]
+        self.assertTrue(maps["ok"])
+        self.assertEqual(maps["checks"]["deferred"], 4)
+        self.assertEqual(maps["checks"]["eligible_pending"], 1)
+        self.queues["maps"]["oldest_pending_seconds"] = 1801
+        self.assertFalse(self.collect()["maps"]["ok"])
 
     def test_stalled_worker_eligible_queue_and_capacity_are_actionable(self):
         for key, value in (("stale_running", 1), ("oldest_pending_seconds", 1801), ("capacity_failures_last_hour", 3)):
@@ -135,9 +144,11 @@ class ObservationTests(unittest.TestCase):
         self.assertFalse(result["availability"]["ok"])
         self.assertNotIn("private", json.dumps(result))
 
-    def test_original_public_sql_and_observer_stay_unchanged(self):
-        # Frozen public query at f080ae6; private history must use another query.
-        self.assertEqual(hashlib.sha256(observer.QUEUE_SQL.encode()).hexdigest(), 'bce9c0ccd6593a802e450542ef062115a2e386e1af69737e353eb892b91791b1')
+    def test_public_sql_uses_the_shared_map_schedule_and_stays_separate_from_history(self):
+        # Public queue aggregates with migration 057. Private history keeps its own query.
+        self.assertIn("FROM public.map_job_schedule", observer.QUEUE_SQL)
+        self.assertIn("now()-eligible_at", observer.QUEUE_SQL)
+        self.assertEqual(hashlib.sha256(observer.QUEUE_SQL.encode()).hexdigest(), 'c650fe02672e6f674f641f93d3fddba9bfc016f3ae2779fc10dbba78a8c06ca2')
 
     def test_private_query_failure_and_timeout_happen_after_identical_public_publication(self):
         self.queues['maps']['failed_resources'] = 1

@@ -85,6 +85,8 @@ GRANT SELECT ON public.query_log, public.top_downloads, public.sync_runs, public
 GRANT SELECT ON public.search_console_page_dates TO canquery_api;
 -- The first rows a resource page shows crawlers; the owner's scheduled job writes them.
 GRANT SELECT ON public.resource_row_samples TO canquery_api;
+-- Bounded derived readings only. This grants no writes to pins or store tables.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.prepared_summary_cache TO canquery_api;
 -- Every quarter of the positive LMIA employers list for the /lmia pages; the owner's
 -- build-lmia-history job writes it and refreshes the employers view.
 GRANT SELECT ON public.lmia_files, public.lmia_positive_rows, public.lmia_employers TO canquery_api;
@@ -107,6 +109,8 @@ GRANT SELECT ON public.pinned_resources TO canquery_ingest;
 GRANT EXECUTE ON FUNCTION public.canquery_lock_resource_publication(text), public.canquery_lock_pins()
     TO canquery_ingest;
 GRANT SELECT, UPDATE ON public.map_index_jobs TO canquery_map;
+GRANT SELECT, INSERT, UPDATE ON public.map_source_cooldowns TO canquery_map;
+GRANT SELECT ON public.map_job_schedule TO canquery_api, canquery_map;
 GRANT INSERT, UPDATE, DELETE ON public.resource_maps TO canquery_map;
 GRANT SELECT, INSERT, DELETE ON map_store.features TO canquery_map;
 GRANT SELECT ON public.spatial_ref_sys TO canquery_api, canquery_map;

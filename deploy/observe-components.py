@@ -34,12 +34,13 @@ SELECT json_build_object(
    'capacity_failures_last_hour',count(*) FILTER(WHERE failure_code='CAPACITY' AND finished_at>=now()-interval '1 hour')
  ) FROM public.ingest_jobs),
  'maps', (SELECT json_build_object(
-   'eligible_pending',count(*) FILTER(WHERE status='pending' AND next_attempt_at<=now()),
+   'eligible_pending',count(*) FILTER(WHERE status='pending' AND eligible_at<=now()),
+   'deferred',count(*) FILTER(WHERE status='pending' AND eligible_at>now()),
    'running',count(*) FILTER(WHERE status='running'),
    'stale_running',count(*) FILTER(WHERE status='running' AND coalesce(heartbeat_at,claimed_at,created_at)<now()-interval '90 seconds'),
-   'oldest_pending_seconds',coalesce(max(extract(epoch FROM now()-created_at)) FILTER(WHERE status='pending' AND next_attempt_at<=now()),0),
+   'oldest_pending_seconds',coalesce(max(extract(epoch FROM now()-eligible_at)) FILTER(WHERE status='pending' AND eligible_at<=now()),0),
    'failed_resources',count(*) FILTER(WHERE status='failed')
- ) FROM public.map_index_jobs));
+ ) FROM public.map_job_schedule));
 COMMIT;
 """
 
@@ -297,7 +298,7 @@ def observe(config, run=command, fetch=json_http, now=None, statfs=os.statvfs, r
                                  "--dbname", config["database"], "-c", QUEUE_SQL]))
         for name in ("preparation", "maps"):
             names = ["eligible_pending", "running", "stale_running", "oldest_pending_seconds"]
-            names += ["capacity_failures_last_hour"] if name == "preparation" else ["failed_resources"]
+            names += ["capacity_failures_last_hour"] if name == "preparation" else ["failed_resources", "deferred"]
             checks = {**numbers(queues[name], names), "service_active": active(name)}
             ok = checks["service_active"] and checks["stale_running"] == 0 and checks["oldest_pending_seconds"] <= 1800
             ok = ok and (checks.get("capacity_failures_last_hour", 0) < 3) and checks.get("failed_resources", 0) == 0

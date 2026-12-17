@@ -1,4 +1,112 @@
+const { EventEmitter } = require('node:events');
 const { syncMunicipalSource, mapConcurrent } = require('../services/municipalSyncService');
+
+describe('per-source municipal publication lock', () => {
+    function setup({ busy = false, unlockFails = false } = {}) {
+        const client = new EventEmitter();
+        client.release = jest.fn();
+        client.query = jest.fn(async sql => {
+            if (sql.includes('pg_try_advisory_lock')) return { rows: [{ acquired: !busy }] };
+            if (sql.includes('pg_advisory_unlock')) {
+                if (unlockFails) throw new Error('unlock failed');
+                return { rows: [{ released: true }] };
+            }
+            if (sql.includes('INSERT INTO sync_runs')) return { rows: [{ id: '42' }] };
+            if (sql.includes('UPDATE sync_runs')) return { rowCount: 1 };
+            if (sql.includes('SELECT external_id')) return { rows: [{ external_id: 'stored' }] };
+            return { rows: [] };
+        });
+        const pool = { query: jest.fn(), connect: jest.fn().mockResolvedValue(client) };
+        const sourceAdapter = {
+            usesKnownKeys: true,
+            discover: jest.fn(async () => {
+                expect(client.query.mock.calls.some(([sql]) => sql === 'BEGIN')).toBe(false);
+                return ['stored'];
+            }),
+            enrichRecord: async () => ({ status: 'included', value: {
+                externalId: 'stored', organization: { id: 'org' }, dataset: { id: 'data' },
+                source: { externalId: 'stored' }, places: []
+            } })
+        };
+        const sync = () => syncMunicipalSource({ id: 'portal' }, { pool, sourceAdapter, limit: 1 });
+        return { pool, client, sourceAdapter, sync };
+    }
+
+    test('one checked-out session reads stored keys, publishes, and logs the run under the lock', async () => {
+        const { pool, client, sourceAdapter, sync } = setup();
+        await expect(sync()).resolves.toMatchObject({ included: 1 });
+        expect(pool.connect).toHaveBeenCalledTimes(1);
+        expect(pool.query).not.toHaveBeenCalled();
+        const calls = client.query.mock.calls;
+        expect(calls[0][0]).toContain('pg_try_advisory_lock');
+        expect(calls[0][1][1]).toEqual('portal');
+        expect(sourceAdapter.discover).toHaveBeenCalledWith({ id: 'portal' }, expect.objectContaining({ knownKeys: ['stored'] }));
+        expect(calls[2][0]).toContain('INSERT INTO sync_runs');
+        expect(calls.at(-3)[0]).toContain('UPDATE sync_runs');
+        expect(calls.at(-3)[1]).toEqual(['42', expect.any(Date), true, 1, 0, null]);
+        expect(calls.at(-2)[0]).toBe('COMMIT');
+        expect(calls.at(-1)[0]).toContain('pg_advisory_unlock');
+        expect(calls.at(-1)[1]).toEqual(calls[0][1]);
+        expect(client.release).toHaveBeenCalledWith(false);
+        expect(client.listenerCount('error')).toBe(0);
+    });
+
+    test('a busy source skips without fetching, publishing or reporting a successful sync', async () => {
+        const { client, sourceAdapter, sync } = setup({ busy: true });
+        await expect(sync()).resolves.toEqual({ source_id: 'portal', skipped: 'busy' });
+        expect(client.query).toHaveBeenCalledTimes(1);
+        expect(sourceAdapter.discover).not.toHaveBeenCalled();
+        expect(client.release).toHaveBeenCalledWith(false);
+    });
+
+    test('publisher errors release the lock and an unknown lock state destroys the session', async () => {
+        const { client, sourceAdapter, sync } = setup();
+        sourceAdapter.discover.mockRejectedValue(new Error('upstream unavailable'));
+        await expect(sync()).rejects.toThrow('upstream unavailable');
+        expect(client.query.mock.calls.at(-2)[1]).toEqual(['42', expect.any(Date), false, 0, 0, 'upstream unavailable']);
+        expect(client.query.mock.calls.at(-1)[0]).toContain('pg_advisory_unlock');
+        expect(client.release).toHaveBeenCalledWith(false);
+        const failed = setup({ unlockFails: true });
+        await expect(failed.sync()).rejects.toThrow('unlock failed');
+        expect(failed.client.release).toHaveBeenCalledWith(true);
+    });
+
+    test('a lost lock during discovery closes only its own receipt after discarding the session', async () => {
+        const { pool, client, sourceAdapter, sync } = setup();
+        sourceAdapter.discover.mockImplementation(async () => {
+            client.emit('error', new Error('connection lost'));
+            return ['stored'];
+        });
+        pool.query.mockResolvedValue({ rowCount: 1 });
+        await expect(sync()).rejects.toThrow('connection lost');
+        expect(client.query.mock.calls.some(([sql]) => sql === 'BEGIN')).toBe(false);
+        expect(client.release).toHaveBeenCalledWith(true);
+        expect(pool.query).toHaveBeenCalledTimes(1);
+        expect(client.release.mock.invocationCallOrder[0]).toBeLessThan(pool.query.mock.invocationCallOrder[0]);
+        expect(pool.query).toHaveBeenCalledWith(expect.stringContaining('finished_at IS NULL'),
+            ['42', expect.any(Date), false, 0, 0, 'connection lost']);
+        expect(client.listenerCount('error')).toBe(0);
+    });
+
+    test('an ambiguous commit never republishes or overwrites a completed receipt', async () => {
+        const { pool, client, sourceAdapter, sync } = setup();
+        const query = client.query.getMockImplementation();
+        client.query.mockImplementation(async sql => {
+            if (sql === 'COMMIT') {
+                client.emit('error', new Error('commit response lost'));
+                throw new Error('commit response lost');
+            }
+            return query(sql);
+        });
+        pool.query.mockResolvedValue({ rowCount: 0 });
+        await expect(sync()).rejects.toThrow('commit response lost');
+        expect(client.query.mock.calls.filter(([sql]) => sql === 'COMMIT')).toHaveLength(1);
+        expect(sourceAdapter.discover).toHaveBeenCalledTimes(1);
+        expect(pool.query).toHaveBeenCalledTimes(1);
+        expect(pool.query).toHaveBeenCalledWith(expect.stringContaining('finished_at IS NULL'),
+            ['42', expect.any(Date), false, 0, 0, 'commit response lost']);
+    });
+});
 
 describe('generic municipal source orchestration', () => {
     test('summarizes included/excluded records without database writes in dry-run mode', async () => {

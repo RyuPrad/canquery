@@ -126,6 +126,37 @@ describe('Catalog API', () => {
         expect(res.body.meta.search).toEqual({ query: '', suggestions: [] });
     });
 
+    it('the website can request counts on their own without stealing a dataset slug', async () => {
+        const path = '/web-api/v1/datasets/search/facets';
+        const result = { total: 2, facets: { format: [{ value: 'CSV', count: 2 }] } };
+        facets.datasetFacets.mockResolvedValueOnce(result);
+        const response = await request(app).get(path + '?q=%20parks%20&format=pdf&format=csv&format=CSV&lang=fr&queryable=true');
+        expect(response.status).toBe(200);
+        expect(response.body.data).toEqual(result);
+        expect(facets.datasetFacets).toHaveBeenCalledWith(expect.objectContaining({
+            q: 'parks', format: ['CSV', 'PDF'], lang: 'fr', queryable: true
+        }));
+        expect(queries.searchDatasets).not.toHaveBeenCalled();
+        expect(queries.getDatasetByIdOrName).not.toHaveBeenCalled();
+        await request(app).get('/api/v1/datasets/search/facets').expect(404);
+        queries.getDatasetByIdOrName.mockResolvedValueOnce(null);
+        await request(app).get('/web-api/v1/datasets/facets').expect(404);
+        expect(queries.getDatasetByIdOrName).toHaveBeenCalledWith('facets');
+    });
+
+    it('validates standalone counts and makes unavailable counts retryable immediately', async () => {
+        const path = '/web-api/v1/datasets/search/facets';
+        await request(app).get(path + '?queryable=no').expect(400);
+        await request(app).get(path + '?level=unknown').expect(400);
+        await request(app).get(path + '?q=' + 'x'.repeat(201)).expect(400);
+        await request(app).get(path + '?' + 'org=a&'.repeat(21)).expect(400);
+        expect(facets.datasetFacets).not.toHaveBeenCalled();
+        facets.datasetFacets.mockResolvedValueOnce(null);
+        const response = await request(app).get(path).expect(200);
+        expect(response.body.data).toBeNull();
+        expect(response.headers['cache-control']).toBe('no-store');
+    });
+
     it('unavailable counts still return the page', async () => {
         queries.searchDatasets.mockResolvedValue([makeSearchRow(1)]);
         facets.datasetFacets.mockResolvedValue(null);

@@ -11,8 +11,8 @@ After=canquery-egress-firewall.service
 Type=simple
 User=canquery-map
 Group=canquery-map
-WorkingDirectory=/opt/canquery/current/server
-ExecStart=/usr/bin/node scripts/map-worker.js
+WorkingDirectory=/opt/canquery/map-current/server
+ExecStart=/usr/bin/python3 -I /usr/local/lib/canquery/runtime-release.py run map
 Environment=TMPDIR=/tmp
 Environment=NODE_ENV=production
 EnvironmentFile=/etc/canquery/runtime/canquery-map.env
