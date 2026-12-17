@@ -1,17 +1,20 @@
 const { searchExpression, literalPatterns } = require('../services/localSearch');
 const pool = require('./pool');
+const { getMapQueueHealth } = require('./mapIndexQueries');
 const catalogReadCache = require('../services/catalogReadCache');
+const metrics = require('../services/catalogReadMetrics');
+const { REVISION, MAX_ENTRIES } = require('./preparedSummaryQueries');
 const { listParam, upper, selectedPlaceCte, HAS_TABLE, HAS_MAP, match, dataBearingResource, INDEXABLE_RESOURCE, indexableDataset,
     RESOURCE_PIN_JOIN, DATASET_PIN_JOIN, RESOURCE_LASTMOD, DATASET_LASTMOD,
     guidedMaps, mapGuideCte, MAP_GUIDE_JOIN, CATALOGUE_LASTMOD } = require('./catalogSqlFragments');
 const { hasMapGuide, mapGuideCriteria } = require('../config/mapGuides');
 const { ingestLimits } = require('../config/ingest');
 
-function cachedRows(name, sql, values, db) {
+function cachedRows(name, sql, values, db, metric) {
     const read = async () => (await db.query(sql, values)).rows;
     // Transactional callers must read their own snapshot and uncommitted data.
     if (db !== pool) return read();
-    return catalogReadCache.get(JSON.stringify([name, values]), read);
+    return catalogReadCache.get(JSON.stringify([name, values]), metric ? () => metrics.time(metric, read) : read);
 }
 
 const PROVENANCE_SELECT = `COALESCE((
@@ -155,7 +158,7 @@ async function searchDatasets({ q, org, format, keyword, place, source, mappable
         LEFT JOIN organizations o ON o.id = d.org_id
         ORDER BY ${order.outer}
     `, [q || null, listParam(org), listParam(format, upper), listParam(keyword), place || null, listParam(source), mappable || null,
-        limit, offset, searchExpression(q) || null, literalPatterns(q), listParam(level), queryable || null], db);
+        limit, offset, searchExpression(q) || null, literalPatterns(q), listParam(level), queryable || null], db, 'rowSQL');
 }
 
 // Dataset ids for what the hosted edition lets an owner follow: a catalogue
@@ -269,7 +272,7 @@ async function listResourcesForDataset(datasetId, db = pool) {
                r.datastore_active, r.language, r.last_modified,
                (count(*) OVER (PARTITION BY ${SAME_NAME_PARTITION}) - 1)::int AS same_name_siblings,
                ir.status AS ingest_status, ir.row_count AS ingested_row_count, ir.ingested_at, ir.source_version AS ingested_source_version,
-               ${PINNED} AS pinned,
+               ${PINNED} AS pinned, ${REVISION} AS summary_revision,
                rm.provider AS map_provider, rm.geometry_type AS map_geometry_type,
                rm.extent AS map_extent, rm.fields AS map_fields,
                rm.indexed_at AS map_indexed_at,
@@ -296,7 +299,7 @@ async function listResourcesForDataset(datasetId, db = pool) {
 // `pinned: true` adds whether the resource is pinned, for the page that decides
 // its indexability. The workers read resources through this function too, and
 // the map worker's role cannot read pins, so it is never read unasked.
-async function getResourceById(id, db = require('./snapshotRead').snapshotDb(), { pinned = false } = {}) {
+async function getResourceById(id, db = require('./snapshotRead').snapshotDb(), { pinned = false, summary = false } = {}) {
     const result = await db.query(`
         SELECT r.id, r.dataset_id, r.name_en, r.name_fr, r.format, r.url, r.size_bytes, r.raw,
                r.datastore_active, r.language, r.last_modified,
@@ -312,6 +315,7 @@ async function getResourceById(id, db = require('./snapshotRead').snapshotDb(), 
                ir.byte_size AS ingested_byte_size, ir.columns AS ingested_columns,
                ir.ingested_at, ir.last_accessed_at, ir.source_version AS ingested_source_version,
                ${pinned ? PINNED + ' AS pinned,' : ''}
+               ${pinned || summary ? REVISION + ' AS summary_revision,' : ''}
                (SELECT jsonb_build_object('id', j.id, 'status', j.status, 'source_version', j.source_version, 'retry_at', j.retry_at, 'failure_code', j.failure_code)
                 FROM ingest_jobs j WHERE j.resource_id = r.id
                 ORDER BY (j.status IN ('pending','running')) DESC, j.id DESC LIMIT 1) AS preparation_job,
@@ -339,12 +343,13 @@ async function getResourceById(id, db = require('./snapshotRead').snapshotDb(), 
 // it: the map worker's role cannot read pins.
 async function listPinnedCopies(db = pool) {
     const result = await db.query(`
-        SELECT pin.resource_id, ir.ingested_at
+        SELECT pin.resource_id, ir.ingested_at, ${REVISION} AS summary_revision
         FROM pinned_resources pin
         JOIN ingested_resources ir ON ir.resource_id = pin.resource_id
         WHERE ir.status = 'ready'
         ORDER BY pin.resource_id
-    `);
+        LIMIT $1
+    `, [MAX_ENTRIES]);
     return result.rows;
 }
 
@@ -1057,27 +1062,7 @@ async function getJobHealth() {
         FROM ingest_runs
         WHERE finished_at IS NOT NULL AND ok IS NOT NULL AND error LIKE 'evict:%'
     `);
-    const mapResult = await pool.query(`
-        SELECT count(*) FILTER (WHERE j.status = 'pending')::int AS pending,
-               count(*) FILTER (WHERE j.status = 'pending' AND j.next_attempt_at > now())::int AS deferred,
-               count(*) FILTER (WHERE j.status = 'running')::int AS running,
-               count(*) FILTER (WHERE j.status = 'ready')::int AS ready,
-               count(*) FILTER (WHERE j.status = 'skipped')::int AS skipped,
-               count(*) FILTER (WHERE j.status = 'failed')::int AS failed,
-               count(DISTINCT r.raw->>'source_id') FILTER (
-                   WHERE j.status = 'pending' AND j.failure_code = 'MAP_SOURCE_UNAVAILABLE'
-               )::int AS retrying_sources,
-               min(j.updated_at) FILTER (
-                   WHERE j.status = 'pending' AND j.next_attempt_at <= now()
-               ) AS oldest_pending_at,
-               min(j.next_attempt_at) FILTER (
-                   WHERE j.status = 'pending' AND j.next_attempt_at > now()
-               ) AS next_retry_at,
-               min(j.heartbeat_at) FILTER (WHERE j.status = 'running') AS oldest_running_at,
-               max(j.finished_at) FILTER (WHERE j.status = 'ready') AS last_indexed_at
-        FROM map_index_jobs j
-        LEFT JOIN resources r ON r.id = j.resource_id
-    `);
+    const mapQueue = await getMapQueueHealth(pool);
     const preparationResult = await pool.query(`
         SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending,
                count(*) FILTER (WHERE status = 'running')::int AS running,
@@ -1092,7 +1077,7 @@ async function getJobHealth() {
         evictLastOkAt: evictResult.rows[0] ? evictResult.rows[0].last_ok_at : null,
         evictLatestFinishedAt: evictResult.rows[0] ? evictResult.rows[0].latest_finished_at : null,
         evictLatestOk: evictResult.rows[0] ? evictResult.rows[0].latest_ok : null,
-        mapQueue: mapResult.rows[0]
+        mapQueue
     };
 }
 

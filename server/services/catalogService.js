@@ -157,6 +157,8 @@ const normalizeDatasetSearch = ({ q, org, format, keyword, place, source, mappab
     };
 };
 
+const searchFacets = criteria => datasetFacets(normalizeDatasetSearch(criteria));
+
 const searchDatasets = async ({ facets, limit, cursor, ...criteria }) => {
     const lim = clampLimit(limit, 20, 100);
     const offset = parseCursor(cursor);
@@ -554,6 +556,7 @@ const opsStatus = async () => {
 
 module.exports = {
     searchDatasets,
+    searchFacets,
     normalizeDatasetSearch,
     startCatalogCountWarming,
     getDataset,

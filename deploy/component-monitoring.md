@@ -43,6 +43,57 @@ Capacity counts represent recorded job failures, not unpersisted admission
 refusals. Deferred jobs are excluded from eligible queue age. Existing failed
 map/resource history is retained and belongs to the maps component.
 
+### Map queue age
+
+Deploy the observer independently after migration 057. Check that the
+observer's database identity can read `public.map_job_schedule` and run
+`QUEUE_SQL` successfully before changing the timer's target. Verify a
+fresh observation after the switch. Keep the previous observer for rollback.
+
+Both the worker and observer use the later of each pending export's own
+retry time and the portal cooldown. `eligible_pending` counts due exports,
+`deferred` counts those still waiting and `oldest_pending_seconds` starts
+when work becomes eligible. A new map version starts a new wait. A sync
+that finds the same version preserves the clock. The API's `maps.pending`
+includes deferred jobs. The component's 30-minute threshold and the API's
+separate 48-hour stale threshold stay distinct. A portal awaiting a probe
+can still degrade the aggregate API status.
+
+A temporary publisher failure pauses that portal. The default delays are
+five minutes for a first failure and 30 minutes for another failed probe.
+A supplied retry interval is bounded to five seconds through 30 minutes.
+Other portals keep running. Within a recovering portal the worker prefers
+an export with fewer attempts. Once an export exhausts its attempts only
+that export fails. A successful publisher-backed publication ends probe
+mode. A cached map, database failure or object storage failure cannot
+establish publisher recovery. Review failed resources individually before
+any manual retry. The queue owner's rotation across sources resets on a
+worker restart, while the database keeps deadlines and attempt counts.
+
+### Catalogue read timings
+
+The website requests the dataset list and
+`GET /web-api/v1/datasets/search/facets` independently. The latter uses
+the same filters and language, with no dependency on sort or page. It
+returns `data: { total, facets }` or `data: null` with `no-store` when
+counts are unavailable. A retry requests only counts. The developer
+endpoint still accepts `facets=1` for a combined response. Separate reads
+can span a catalogue update. Use the returned list cursor for pagination.
+
+The API emits private `[catalog-reads]` aggregates after each pinned summary
+pass. Use `windowMs` and the counts for the same window. The histogram
+buckets use the inclusive upper bounds in `upperMs` and a final overflow
+bucket. `rows`, `combined` and `counts` measure service calls. `rowSQL` and
+`facetSQL` measure actual database reads including connection wait.
+Discovery cache hits, joins and misses cover all discovery pages. Facet
+hits, stale answers, joined requests, busy slots, timeouts and failures
+are separate counters. Compare `restored` and `memoryHit` with `summarize`,
+`save`, `partial` and `cacheError` after a restart. No query text or
+identifiers are recorded. These timings omit browser rendering and network
+latency.
+
+### Backup observations
+
 The backup runner supplies root-private `/var/lib/canquery-backup/status.json`
 with `last_verified_at`, `last_attempt_at` (timezone-qualified ISO timestamps)
 boolean `last_attempt_ok`, and `last_attempt_status` (`running`, `failed`, or

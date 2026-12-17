@@ -35,11 +35,15 @@ export const datasetResponse = ({ data }) => record(data) && typeof data.id === 
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const facetValue = value => record(value) && typeof value.value === 'string' && count(value.count) &&
   (value.label === undefined || record(value.label));
+const facetGroups = facets => record(facets) &&
+  Object.values(facets).every(group => Array.isArray(group) && group.every(facetValue));
+export const datasetFacetsResponse = ({ data }) => data === null || (record(data) &&
+  count(data.total) && facetGroups(data.facets) &&
+  ['level', 'access', 'organization', 'source', 'format', 'keyword'].every(key => Array.isArray(data.facets[key])));
 // Counts are optional: older responses omit them and an overloaded API sends null.
 export const datasetListResponse = ({ data, meta }) => listResponse({ data }) &&
   (meta === undefined || ((meta.total === undefined || meta.total === null || count(meta.total)) &&
-    (meta.facets === undefined || meta.facets === null || (record(meta.facets) &&
-      Object.values(meta.facets).every(group => Array.isArray(group) && group.every(facetValue))))));
+    (meta.facets === undefined || meta.facets === null || facetGroups(meta.facets))));
 
 // The chart engine's answers: see utils/chartContract.js.
 export const chartsResponse = ({ data }) => isChartsData(data);

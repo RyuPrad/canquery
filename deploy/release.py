@@ -249,17 +249,24 @@ def seal(path, archive, checksum, commit, checkout, destination=None, apply=Fals
     return {'commit': manifest['commit'], 'release': str(final), 'sealed': apply}
 
 
+def predecessor(current, expected_current):
+    if current.exists() and not current.is_symlink():
+        raise ValueError('Current path must be a symlink; existing checkouts are preserved')
+    if expected_current == 'none' and not current.is_symlink():
+        return 'none'
+    expected = Path(expected_current).absolute()
+    if (expected_current == 'none' or not current.is_symlink() or not expected.is_dir()
+            or expected.resolve() != expected or os.readlink(current) != str(expected)):
+        raise ValueError('Current release drifted from the reviewed predecessor')
+    return str(expected)
+
+
 def activate(path, current, expected_current, apply=False):
     path, manifest = inspect_stage(path)
     if any(not (path / root / 'node_modules/.package-lock.json').is_file() for root in package_roots(manifest)):
         raise ValueError('Sealed production dependencies are missing')
     current = Path(current)
-    if current.exists() and not current.is_symlink():
-        raise ValueError('Current path must be a symlink; existing checkouts are preserved')
-    actual = str(current.resolve()) if current.is_symlink() else 'none'
-    expected = str(Path(expected_current).resolve()) if expected_current != 'none' else 'none'
-    if actual != expected:
-        raise ValueError('Current release drifted from the reviewed predecessor')
+    actual = predecessor(current, expected_current)
     if current.absolute().is_relative_to(path):
         raise ValueError('Current link cannot be inside the immutable release')
     for target in [path, *path.rglob('*')]:
@@ -270,12 +277,21 @@ def activate(path, current, expected_current, apply=False):
             raise ValueError('Only root can activate a sealed release')
         if current.parent.is_symlink() or current.parent.stat().st_uid != 0 or current.parent.stat().st_mode & 0o022:
             raise ValueError('Current link parent must be root-owned and not group/world writable')
-        pending = current.with_name('.' + current.name + '-' + uuid.uuid4().hex)
+        # File verification takes time. Serialize only the final check and
+        # rename, so two operators cannot promote from the same predecessor.
+        import fcntl
+        directory = os.open(current.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            predecessor(current, expected_current)
+            pending = current.with_name('.' + current.name + '-' + uuid.uuid4().hex)
             pending.symlink_to(path)
-            os.replace(pending, current)
+            try:
+                os.replace(pending, current)
+            finally:
+                pending.unlink(missing_ok=True)
         finally:
-            pending.unlink(missing_ok=True)
+            os.close(directory)
     return {'commit': manifest['commit'], 'previous': actual, 'current': str(current), 'apply': apply}
 
 

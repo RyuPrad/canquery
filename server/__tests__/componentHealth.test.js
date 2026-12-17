@@ -58,6 +58,6 @@ test('future observations, contradictory state and unapproved/nonfinite metrics 
     const doc = { version: 1, generated_at: new Date(1000).toISOString(), components: { maps: { ok: true, status: 'degraded' } } };
     expect(sanitizeComponent(doc, 'maps', 1000).status).toBe('unavailable');
     expect(sanitizeComponent(doc, 'maps', -40_000).status).toBe('stale');
-    doc.components.maps = { ok: false, status: 'degraded', checks: { failed_resources: 1, error: 'private', free_bytes: Infinity, stale_running: -1 } };
-    expect(sanitizeComponent(doc, 'maps', 1000).checks).toEqual({ failed_resources: 1 });
+    doc.components.maps = { ok: false, status: 'degraded', checks: { failed_resources: 1, deferred: 3, error: 'private', free_bytes: Infinity, stale_running: -1 } };
+    expect(sanitizeComponent(doc, 'maps', 1000).checks).toEqual({ failed_resources: 1, deferred: 3 });
 });

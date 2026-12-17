@@ -71,3 +71,34 @@ ACLs and independently recoverable private runtime configuration. Restore roles
 before database objects. Do not roll back by granting deployment ownership to a
 runtime identity or replacing current financial data. Compatible code can use the
 helpers and split roles; keep migration 036 during a forward correction.
+
+## Map scheduling and prepared summaries
+
+Apply migrations 057 and 058 as the deployment owner, in order, before
+the new worker, API or observer reads these objects. On an existing split-role
+host with the standard logins, the incremental grants are the following.
+Use the verified application database as the object owner with
+`ON_ERROR_STOP=1`. A fresh installation still needs the full role script.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+GRANT SELECT ON public.map_job_schedule TO canquery_api, canquery_map;
+GRANT SELECT, INSERT, UPDATE ON public.map_source_cooldowns TO canquery_map;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.prepared_summary_cache TO canquery_api;
+COMMIT;
+```
+
+The observer reads the schedule through the deployment identity. Ingest
+does not need these objects. Keep write access to the pin list and catalogue
+with the deployment identity. The API may update derived summaries only,
+and the map worker cannot read those summaries or the prepared tables.
+
+The cache holds at most 500 entries, each up to 65,536 bytes of JSON text
+before database storage overhead. Removing a pin or prepared pointer removes
+its cache entry. Replacing a pointer or correcting columns changes the
+revision. A successful read checks the revision, timestamp, summary and
+engine versions, automatic sum setting and sample policy. Increment the
+corresponding version when changing the calculation. Cache failures leave
+the normal in-memory reader available. The reader does not renew a table,
+record a visit or trigger preparation.

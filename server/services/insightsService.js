@@ -79,7 +79,7 @@ async function analyzeCandidate(candidate, lang, { signal = null } = {}) {
         try {
             const underLock = async () => {
                 // The table may have been replaced or evicted since: read it again under the lock.
-                const current = await getResourceById(candidate.resource_id);
+                const current = await getResourceById(candidate.resource_id, undefined, { summary: true });
                 if (!current || current.ingest_status !== 'ready' || !current.table_name) return null;
                 const preparedAt = snapshotAt(current.ingested_at);
                 if (!preparedAt) return null;
@@ -87,7 +87,7 @@ async function analyzeCandidate(candidate, lang, { signal = null } = {}) {
                 if (!permit && !chartEngine.isWarm(table, options)) return COLD;
                 const analysis = await chartEngine.analyzeSnapshot(table,
                     { ...options, permit: permit || undefined, waitMs: WARM_WAIT_MS, signal });
-                return { analysis, preparedAt };
+                return { analysis, preparedAt, revision: current.summary_revision };
             };
             const read = signal
                 ? await withSnapshot(candidate.resource_id, underLock, undefined, { signal })

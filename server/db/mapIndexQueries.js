@@ -149,30 +149,30 @@ async function reconcileMissingFeatures(db) {
     }
 }
 
-async function claimJob(db, workerId, resourceId = null) {
+async function claimJob(db, workerId, resourceId = null, recentSources = null) {
+    // Rotate eligible portals in the single queue owner. Rank attempts only
+    // against siblings of a recovering portal. After 15 minutes eligible
+    // (half the observer's stale threshold), age takes precedence over size.
     const result = await db.query(`
-        UPDATE map_index_jobs
-        SET status = 'running', attempts = attempts + 1, worker_id = $1,
-            claimed_at = now(), heartbeat_at = now(), finished_at = NULL,
-            error = NULL, failure_code = NULL, next_attempt_at = now(), updated_at = now()
-        WHERE resource_id = (
-            SELECT j.resource_id FROM map_index_jobs j
-            JOIN resources candidate_resource ON candidate_resource.id = j.resource_id
+        WITH eligible AS (
+            SELECT j.resource_id, j.desired_version, s.source_id, s.needs_probe, s.eligible_at,
+                   dense_rank() OVER (
+                       PARTITION BY s.source_id ORDER BY CASE WHEN s.needs_probe THEN j.attempts ELSE 0 END
+                   ) AS probe_rank
+            FROM map_index_jobs j
+            JOIN public.map_job_schedule s ON s.resource_id = j.resource_id
             WHERE j.status = 'pending'
-              AND j.next_attempt_at <= now()
+              AND s.eligible_at <= now()
               AND ($2::text IS NULL OR j.resource_id = $2)
-              AND (
-                  j.failure_code = $3
-                  OR NOT EXISTS (
-                      SELECT 1
-                      FROM map_index_jobs blocker
-                      JOIN resources blocker_resource ON blocker_resource.id = blocker.resource_id
-                      WHERE blocker.status = 'pending'
-                        AND blocker.failure_code = $3
-                        AND blocker_resource.raw->>'source_id' = candidate_resource.raw->>'source_id'
-                  )
-              )
+        ), selected AS (
+            SELECT j.resource_id, s.source_id, CASE WHEN s.needs_probe THEN s.source_id END AS probe_source_id
+            FROM eligible s
+            JOIN map_index_jobs j ON j.resource_id = s.resource_id AND j.desired_version = s.desired_version
+            WHERE j.status = 'pending'
             ORDER BY
+                array_position($3::text[], s.source_id) NULLS FIRST,
+                s.probe_rank,
+                CASE WHEN s.eligible_at <= now() - interval '15 minutes' THEN s.eligible_at END NULLS LAST,
                 CASE
                     WHEN j.candidate->>'expectedBytes' ~ '^[0-9]+$'
                         THEN (j.candidate->>'expectedBytes')::numeric
@@ -183,13 +183,24 @@ async function claimJob(db, workerId, resourceId = null) {
                         THEN (j.candidate->>'expectedRows')::numeric
                     ELSE NULL
                 END NULLS LAST,
-                j.updated_at, j.resource_id
+                s.eligible_at, j.resource_id
             LIMIT 1 FOR UPDATE OF j SKIP LOCKED
         )
-        RETURNING resource_id, desired_version AS claimed_version,
-                  candidate, attempts
-    `, [workerId, resourceId, SOURCE_RETRY_CODE]);
-    return result.rows[0] || null;
+        UPDATE map_index_jobs j
+        SET status = 'running', attempts = attempts + 1, worker_id = $1,
+            claimed_at = now(), heartbeat_at = now(), finished_at = NULL,
+            error = NULL, failure_code = NULL, next_attempt_at = now(), updated_at = now()
+        FROM selected
+        WHERE j.resource_id = selected.resource_id
+        RETURNING j.resource_id, j.desired_version AS claimed_version,
+                  j.candidate, j.attempts, selected.source_id, selected.probe_source_id
+    `, [workerId, resourceId, Array.from(recentSources || [])]);
+    const job = result.rows[0] || null;
+    if (job && recentSources) {
+        recentSources.delete(job.source_id);
+        recentSources.add(job.source_id);
+    }
+    return job;
 }
 
 async function heartbeatJob(db, resourceId, workerId) {
@@ -242,42 +253,61 @@ async function requeueJob(db, job, workerId, error, nextAttemptAt = null, failur
     return result.rowCount === 1;
 }
 
-async function failPendingSourceJobs(db, sourceId, error, failureCode = SOURCE_RETRY_CODE) {
-    if (!sourceId) return 0;
+// Record the attempted job and the portal cooldown in one statement. A stale
+// worker or an obsolete version must not block other resources on this portal.
+async function recordSourceFailure(db, job, workerId, sourceId, { error, exhausted, retryAt }) {
     const result = await db.query(`
-        UPDATE map_index_jobs j
-        SET status = 'failed', worker_id = NULL, claimed_at = NULL, heartbeat_at = NULL,
-            finished_at = now(), error = $2, failure_code = $3,
-            next_attempt_at = now(), updated_at = now()
-        FROM resources r
-        WHERE j.resource_id = r.id
-          AND j.status = 'pending'
-          AND r.raw->>'source_id' = $1
-    `, [sourceId, error, failureCode]);
-    return result.rowCount;
+        WITH attempted AS (
+            UPDATE map_index_jobs j
+            SET status = CASE WHEN $5 THEN 'failed' ELSE 'pending' END,
+                worker_id = NULL, claimed_at = NULL, heartbeat_at = NULL,
+                finished_at = CASE WHEN $5 THEN now() END,
+                error = $6, failure_code = $7,
+                next_attempt_at = CASE WHEN $5 THEN now() ELSE $8::timestamptz END,
+                updated_at = now()
+            FROM resources r
+            WHERE j.resource_id = $1 AND j.status = 'running' AND j.worker_id = $2
+              AND j.desired_version = $3 AND r.id = j.resource_id AND r.raw->>'source_id' = $4
+            RETURNING r.raw->>'source_id' AS source_id
+        )
+        INSERT INTO public.map_source_cooldowns (source_id, retry_at)
+        SELECT source_id, $8::timestamptz FROM attempted
+        ON CONFLICT (source_id) DO UPDATE
+        SET retry_at = greatest(map_source_cooldowns.retry_at, EXCLUDED.retry_at), needs_probe = true
+    `, [job.resource_id, workerId, job.claimed_version, sourceId, exhausted, error, SOURCE_RETRY_CODE, retryAt]);
+    return result.rowCount === 1;
+}
+
+// Called in the publishing transaction after the queue's lease check. A
+// cached map or a local failure is no evidence the portal is healthy again.
+async function recordSourceSuccess(db, job) {
+    if (!job.probe_source_id) return;
+    await db.query(`
+        UPDATE public.map_source_cooldowns SET needs_probe = false
+        WHERE source_id = $1 AND needs_probe AND retry_at <= now()
+    `, [job.probe_source_id]);
 }
 
 async function getMapQueueHealth(db) {
     const result = await db.query(`
         SELECT count(*) FILTER (WHERE j.status = 'pending')::int AS pending,
-               count(*) FILTER (WHERE j.status = 'pending' AND j.next_attempt_at > now())::int AS deferred,
+               count(*) FILTER (WHERE j.status = 'pending' AND j.eligible_at > now())::int AS deferred,
                count(*) FILTER (WHERE j.status = 'running')::int AS running,
                count(*) FILTER (WHERE j.status = 'ready')::int AS ready,
                count(*) FILTER (WHERE j.status = 'skipped')::int AS skipped,
                count(*) FILTER (WHERE j.status = 'failed')::int AS failed,
-               count(DISTINCT r.raw->>'source_id') FILTER (
-                   WHERE j.status = 'pending' AND j.failure_code = $1
+               count(DISTINCT j.source_id) FILTER (
+                   WHERE j.status = 'pending' AND (j.needs_probe OR j.failure_code = $1)
                )::int AS retrying_sources,
-               min(j.updated_at) FILTER (
-                   WHERE j.status = 'pending' AND j.next_attempt_at <= now()
+               min(j.eligible_at) FILTER (
+                   WHERE j.status = 'pending' AND j.eligible_at <= now()
                ) AS oldest_pending_at,
-               min(j.next_attempt_at) FILTER (
-                   WHERE j.status = 'pending' AND j.next_attempt_at > now()
+               min(j.eligible_at) FILTER (
+                   WHERE j.status = 'pending' AND j.eligible_at > now()
                ) AS next_retry_at,
                min(j.heartbeat_at) FILTER (WHERE j.status = 'running') AS oldest_running_at,
                max(j.finished_at) FILTER (WHERE j.status = 'ready') AS last_indexed_at
-        FROM map_index_jobs j
-        LEFT JOIN resources r ON r.id = j.resource_id
+        FROM public.map_job_schedule j
     `, [SOURCE_RETRY_CODE]);
     return result.rows[0];
 }
@@ -384,7 +414,8 @@ module.exports = {
     heartbeatJob,
     finishJob,
     requeueJob,
-    failPendingSourceJobs,
+    recordSourceFailure,
+    recordSourceSuccess,
     getMapQueueHealth,
     getReadyMapState,
     listPmtilesMapObjects,

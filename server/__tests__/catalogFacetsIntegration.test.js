@@ -67,6 +67,28 @@ integrationDescribe('catalogue filters and facet counts PostgreSQL integration',
         }
     });
 
+    test('list, facets and followed searches use one direct level per dataset, with declarations first', async () => {
+        await db.query('SAVEPOINT level_precedence');
+        try {
+            await db.query(`INSERT INTO dataset_places (source_id, dataset_id, place_id, relationship, assignment_method)
+                VALUES ($1, $2, $3, 'direct', 'source'), ($1, $4, $3, 'direct', 'source'),
+                       ($1, $5, $3, 'coverage', 'source')`,
+            [id('src_a'), id('fed1'), id('territory'), id('mun1'), id('none')]);
+            for (const [level, keys] of [
+                [['provincial'], ['fed2', 'mun1', 'ter1']],
+                [['municipal'], []],
+                [['federal', 'provincial'], ['fed1', 'fed2', 'mun1', 'ter1']]
+            ]) {
+                const expected = keys.map(id).sort();
+                expect((await list({ level })).sort()).toEqual(expected);
+                expect((await matchingDatasetIds({ q: token, level }, {}, db)).sort()).toEqual(expected);
+                expect((await facets({ level })).total).toBe(expected.length);
+            }
+        } finally {
+            await db.query('ROLLBACK TO SAVEPOINT level_precedence');
+        }
+    });
+
     afterAll(async () => {
         if (db) { await db.query('ROLLBACK'); db.release(); }
         if (pool) await pool.end();

@@ -3,15 +3,18 @@
 // table's shape and one chart from the whole table, with the copy's first
 // rows. A page never computes it: the API reads every pinned copy in the
 // background, one at a time, soon after it starts, and a page shows what is
-// ready (peek). The reads neither renew a copy nor count as a visit, like the
-// homepage's chart cards.
+// ready (peek). Restore complete readings on startup, then pace only the
+// missing scans. Reads neither renew a copy nor count as a visit.
 const catalogRead = require('../db/catalogReadQueries');
+const cache = require('../db/preparedSummaryQueries');
+const metrics = require('./catalogReadMetrics');
+const { ENGINE_VERSION, autoSums } = require('./charts/chartEngine');
 const { withSnapshot } = require('../db/snapshotRead');
 const queryService = require('./queryService');
 const { snapshotInfo } = require('./snapshotIdentity');
 const { analyzeCandidate } = require('./insightsService');
 const { fromPrepared } = require('./rowSamples');
-const { preparedTable } = require('./dataSummary');
+const { preparedTable, SUMMARY_VERSION } = require('./dataSummary');
 const { withinBudget } = require('../utils/timeBudget');
 const { track } = require('../utils/runtimeWork');
 
@@ -28,10 +31,13 @@ const WARM_DELAY_MS = 60 * 1000;
 const PACE_MS = 5000;
 const FIRST_ROWS = 10;
 const FIRST_ROWS_MS = 5000;
-const MAX_ENTRIES = 500;
 const LANGS = ['en', 'fr'];
 
 const store = new Map();
+// Bump the local version for changes specific to this reader. Both language
+// projections are one entry. A deployment with samples disabled cannot
+// load or serve an entry that contains a preview.
+const settingsKey = () => JSON.stringify([1, SUMMARY_VERSION, ENGINE_VERSION, autoSums(), process.env.ROW_SAMPLES_RENDER !== 'false']);
 
 function instant(value) {
     if (!value) return null;
@@ -41,8 +47,13 @@ function instant(value) {
 
 /** The ready reading of this copy, or null when there is none for its current snapshot. */
 function peek(row) {
-    const entry = row && store.get(String(row.id));
-    return entry && entry.identity && entry.identity === instant(row.ingested_at) ? entry.table : null;
+    const entry = row?.pinned && row.ingest_status === 'ready' && store.get(String(row.id));
+    return matches(entry, row, settingsKey()) ? entry.table : null;
+}
+
+function matches(entry, row, settings) {
+    return entry && entry.settings === settings && entry.revision && entry.revision === row.summary_revision &&
+        entry.identity && entry.identity === instant(row.ingested_at);
 }
 
 // Waits, but no longer than the signal lets it.
@@ -58,9 +69,11 @@ function pause(ms, signal) {
 
 const defaultDeps = {
     listPinnedCopies: () => catalogRead.listPinnedCopies(),
+    restore: cache.restore,
+    save: cache.save,
     analyze: (resourceId, lang, signal) => analyzeCandidate({ resource_id: resourceId }, lang, { signal }),
     withSnapshot: (resourceId, callback) => withSnapshot(resourceId, callback),
-    getResourceById: id => catalogRead.getResourceById(id),
+    getResourceById: id => catalogRead.getResourceById(id, undefined, { pinned: true }),
     queryRows: (row, snapshotId) => queryService.queryResource(row.id, { limit: FIRST_ROWS, offset: 0, snapshot: snapshotId },
         { initial: row, touch: false, log: false }),
     pause,
@@ -85,14 +98,16 @@ async function summarizeCopy(resourceId, deps, signal) {
     return deps.withSnapshot(resourceId, async () => {
         const row = await deps.getResourceById(resourceId);
         const snapshot = snapshotInfo(row);
-        if (!row || !snapshot) return null;
+        if (!snapshot || !row.pinned || !row.summary_revision) return null;
         const identity = instant(row.ingested_at);
+        const revision = row.summary_revision;
         // Each reading counts only for the snapshot it read: the table may have been replaced in between.
         const current = Object.fromEntries(LANGS.map(lang => [lang,
-            reads[lang] && reads[lang].analysis && reads[lang].preparedAt === identity ? reads[lang].analysis : null]));
+            reads[lang]?.revision === revision && reads[lang].preparedAt === identity ? reads[lang].analysis : null]));
         let sample = null;
         // ROW_SAMPLES_RENDER=false hides every sample, these first rows too.
-        if (process.env.ROW_SAMPLES_RENDER !== 'false') {
+        const withSamples = process.env.ROW_SAMPLES_RENDER !== 'false';
+        if (withSamples) {
             try {
                 const result = await withinBudget(deps.queryRows(row, snapshot.id), FIRST_ROWS_MS);
                 if (result) sample = fromPrepared({ fields: result.fields, records: result.records }, result.total);
@@ -102,41 +117,101 @@ async function summarizeCopy(resourceId, deps, signal) {
         }
         const table = preparedTable({ columns: row.ingested_columns, rowCount: row.ingested_row_count, preparedAt: row.ingested_at,
             sample, analyses: current });
-        return table ? { identity, table, complete: LANGS.every(lang => current[lang]) } : null;
+        const complete = LANGS.every(lang => current[lang]) && (!withSamples || sample !== null || table?.rows === 0);
+        return table ? { identity, revision, table, complete } : null;
     });
 }
 
 const retryAfter = attempts => Math.min(RETRY_MS * 4 ** Math.max(0, attempts - 1), RETRY_MAX_MS);
 
-/**
- * One pass over the pinned copies: reads those with no reading for their
- * current snapshot, and those whose last reading missed a part once its retry
- * is due; forgets copies no longer pinned. An aborted `signal` ends the pass
- * at the next step.
- */
-async function refreshPreparedSummaries({ deps: overrides = {}, signal } = {}) {
+// First match the process cache and then hydrate just the misses. Page
+// readers still check the current pin, snapshot and settings on every peek.
+async function restoreReadings(wanted, settings, deps) {
+    for (const [id, entry] of store) {
+        if (!wanted.has(id) || !matches(entry, wanted.get(id), settings)) store.delete(id);
+        else metrics.count('memoryHit');
+    }
+    const ids = [...wanted.keys()];
+    const missing = ids.filter(id => !store.has(id));
+    const rows = await metrics.time('restore', () => deps.restore(ids, missing, settings));
+    for (const { resource_id: id, revision, summary: table } of rows) {
+        const copy = wanted.get(id);
+        if (!copy || !revision || revision !== copy.summary_revision || table?.origin !== 'prepared' ||
+            table.read_at !== instant(copy.ingested_at) || !table.columns?.length ||
+            (process.env.ROW_SAMPLES_RENDER === 'false' && table.preview)) continue;
+        store.set(id, { revision, identity: table.read_at, settings, table, complete: true, saved: true });
+        metrics.count('restored');
+    }
+}
+
+async function refreshOne(id, entry, settings, deps, signal) {
+    const result = await metrics.time('summarize', () => summarizeCopy(id, deps, signal));
+    if (signal?.aborted) return null;
+    if (!result) {
+        store.delete(id);
+        return null;
+    }
+    const attempts = result.complete ? 0 : (entry?.revision === result.revision ? entry.attempts : 0) + 1;
+    if (!result.complete) metrics.count('partial');
+    const next = { ...result, settings, attempts, at: deps.now() };
+    store.set(id, next);
+    return next;
+}
+
+// One pass. A missing migration, grant or database outage disables
+// persistence only for this pass. A transient write failure retries next
+// pass without rescanning the table.
+async function refreshPreparedSummaries({ deps: overrides = {}, signal, scanDelayMs = 0 } = {}) {
     const deps = { ...defaultDeps, ...overrides };
-    const copies = await deps.listPinnedCopies();
-    const wanted = new Set(copies.map(copy => String(copy.resource_id)));
-    for (const id of [...store.keys()]) if (!wanted.has(id)) store.delete(id);
+    const settings = settingsKey();
+    const copies = (await deps.listPinnedCopies()).slice(0, cache.MAX_ENTRIES);
+    const wanted = new Map(copies.map(copy => [String(copy.resource_id), copy]));
+    let available = true;
+    let warned = false;
+    const cacheFailed = (error) => {
+        // A pin removed during a write, a slot collision or an oversized
+        // chart affects only this entry. Keep persisting the other copies.
+        if (!['23503', '23505', '23514'].includes(error?.code)) available = false;
+        metrics.count('cacheError');
+        if (!warned) deps.warn('[prepared-summaries] persistence unavailable');
+        warned = true;
+    };
+    if (!signal?.aborted) {
+        try {
+            await restoreReadings(wanted, settings, deps);
+        } catch (error) {
+            cacheFailed(error);
+        }
+    }
     let read = 0;
     let failed = 0;
-    for (const copy of copies.slice(0, MAX_ENTRIES)) {
+    for (const id of wanted.keys()) {
         if (signal?.aborted) break;
-        const id = String(copy.resource_id);
-        const entry = store.get(id);
-        if (entry && entry.identity === instant(copy.ingested_at) &&
-            (entry.complete || deps.now() - entry.at < retryAfter(entry.attempts))) continue;
-        try {
-            const result = await summarizeCopy(id, deps, signal);
+        let entry = store.get(id);
+        if (entry?.complete && (entry.saved || !available)) continue;
+        if (entry && !entry.complete && deps.now() - entry.at < retryAfter(entry.attempts)) continue;
+        if (scanDelayMs) {
+            await deps.pause(scanDelayMs, signal);
+            scanDelayMs = 0;
             if (signal?.aborted) break;
-            if (result) {
-                const attempts = result.complete ? 0 : (entry && entry.identity === result.identity ? entry.attempts : 0) + 1;
-                store.set(id, { ...result, attempts, at: deps.now() });
-            } else store.delete(id);
-            read += 1;
-        } catch {
-            failed += 1;
+        }
+        if (!entry?.complete) {
+            try {
+                entry = await refreshOne(id, entry, settings, deps, signal);
+                if (signal?.aborted) break;
+                read += 1;
+            } catch {
+                failed += 1;
+            }
+        }
+        // Save only complete readings, after releasing the reader lock.
+        if (entry?.complete && available && !signal?.aborted) {
+            try {
+                entry.saved = await metrics.time('save', () => deps.save(id, entry.revision, settings, entry.table));
+                if (!entry.saved) store.delete(id);
+            } catch (error) {
+                cacheFailed(error);
+            }
         }
         await deps.pause(PACE_MS, signal);
     }
@@ -152,23 +227,21 @@ async function refreshPreparedSummaries({ deps: overrides = {}, signal } = {}) {
 function startPreparedSummaryWarming({ delayMs = WARM_DELAY_MS, intervalMs = WARM_INTERVAL_MS, deps } = {}) {
     const controller = new AbortController();
     let running = null;
-    let interval = null;
-    const run = () => {
+    const run = (scanDelayMs = 0) => {
         if (running || controller.signal.aborted) return;
-        running = track(refreshPreparedSummaries({ deps, signal: controller.signal }))
+        running = track(refreshPreparedSummaries({ deps, signal: controller.signal, scanDelayMs }))
             .catch(() => console.warn('[prepared-summaries] warming failed'))
-            .finally(() => { running = null; });
+            .finally(() => {
+                running = null;
+                console.info('[catalog-reads] ' + JSON.stringify(metrics.flush()));
+            });
     };
-    const start = setTimeout(() => {
-        run();
-        interval = setInterval(run, intervalMs);
-        interval.unref?.();
-    }, delayMs);
-    start.unref?.();
+    run(delayMs);
+    const interval = setInterval(run, intervalMs);
+    interval.unref?.();
     return () => {
         controller.abort();
-        clearTimeout(start);
-        if (interval) clearInterval(interval);
+        clearInterval(interval);
     };
 }
 

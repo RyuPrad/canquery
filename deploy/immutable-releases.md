@@ -9,7 +9,7 @@ remain separate gates. No command below runs migrations or restarts services.
 
 Use a deployment account to own source checkouts and isolated staging. Runtime
 API/ingest/map identities must be different accounts. Root owns final releases,
-the `current` link and separately installed operations code. Runtime directories,
+all three service links and separately installed operations code. Runtime directories,
 credentials, databases and backups remain outside releases. Preserve historical
 checkout/service names on existing hosts until their scoped migration is ready.
 
@@ -44,7 +44,7 @@ Root creates `/opt/canquery/staging` for the deployment account and
 `/opt/canquery/releases` as root-owned mode 0755. Keep both on the same
 filesystem so final relocation is atomic. The runtime accounts must not belong
 to the deployment group. The deployment account must not own the final-release
-parent or `/opt/canquery/current`.
+parent or any of the service links.
 
 For the first conversion of an existing host, preserve its active checkout and
 private environment. Create a baseline artifact from its exact clean deployed
@@ -102,22 +102,92 @@ sudo python3 deploy/release.py activate --release "$RELEASE_FINAL" \
   --current /opt/canquery/current --expected-current "$RELEASE_PREVIOUS"
 ```
 
-Before the final activation, complete required forward migrations and any
-admission/worker coordination in the reviewed release runbook. Point the service
-working directories to `/opt/canquery/current/server` and load each service's
-private environment through root-controlled `EnvironmentFile` directives.
-Keep runtime write paths separate. Scheduled wrappers must also resolve the
-intended release and load their private environment explicitly. Never copy a
-historical whole environment or downgrade the account/preparation ledgers.
+## Independent service versions
 
-Run the same activation command with `--apply` only at the authorized promotion
-boundary. It verifies the exact predecessor and atomically replaces only the
-`current` symlink. For the first installation of that symlink, use
-`--expected-current none`; this does not alter the preserved old checkout.
-Restart only affected services using the installed unit identities, then verify
-service health, meaningful workflow checks, file ownership, old/new frontend
-asset delivery, CSP and continuity of unrelated services. The running old API
-may continue serving its old release until its coordinated restart.
+Each root-owned link points **directly** to an absolute directory named
+`/opt/canquery/releases/<full-commit>`. The service enters its link's `server`
+directory. Only the API and scheduled owner jobs follow `current`.
+
+| Process | Link under `/opt/canquery` | Template | Startup argument |
+| --- | --- | --- | --- |
+| API | `current` | `canquery-api.service` | `api` |
+| Ingest | `ingest-current` | `canquery-worker.service` | `ingest` |
+| Map | `map-current` | `canquery-map-worker.service` | `map` |
+
+### First installation or conversion
+
+1. On an existing host record each unit's `MainPID`, effective command and
+   `WorkingDirectory`, then read `/proc/<pid>/cwd` and the release manifest
+   and stage receipt one directory above it. Check the commit, receipt hash
+   and clean sealed release against the deployment evidence. Check the PID
+   again. Stop on an unexplained discrepancy. An old environment label can
+   lag an automatic restart. Use the verified **running directory** for each
+   worker's first pin. Preserve the current API link and all rollback targets.
+   On a fresh host use the approved sealed release for each service.
+2. Back up existing units, drop-ins and launcher before changing them. Install
+   the reviewed helper from the sealed release as root in a root-controlled
+   directory. It needs Python 3 and `/usr/bin/node`. It checks the link, the
+   working directory, ownership and modes, manifest, receipt and entrypoint,
+   sets `CANQUERY_RELEASE` to the full commit and replaces itself with Node.
+   Remove obsolete label overrides during the reviewed conversion. Keep each
+   root-private `EnvironmentFile` and the separate runtime identities.
+
+   ```bash
+   sudo install -d -o root -g root -m 0755 /usr/local/lib/canquery
+   sudo install -o root -g root -m 0755 "$RELEASE_FINAL/deploy/runtime-release.py" \
+     /usr/local/lib/canquery/runtime-release.py
+   ```
+
+3. For each **absent** link run the activation preview below, using that
+   service's verified release and `--expected-current none`. Repeat with
+   `--apply` after review. An existing worker link must pass the ordinary
+   predecessor check. Do not chain a worker link through `current`.
+4. Adapt the three templates under their installed names. Preserve hardening,
+   grants, resource limits, firewall ordering, shutdown grace and local paths.
+   Check effective drop-ins, run `systemd-analyze verify` on the units and
+   `systemctl daemon-reload`. Coordinate drains, any admission barrier and
+   migrations as in [deployment](DEPLOY.md). Start or restart each converted
+   service once. Do not start a second worker. Run the three-service check
+   below before proceeding with a separate release. Include the helper, units
+   and each pinned manifest in [recovery coverage](backup-recovery.md).
+
+### Every promotion and rollback
+
+Run this check as root **before changing any link and again after the affected
+services are ready**. Supply the three full commits from the approved before
+or after record, including those of unchanged services. Select the installed
+unit prefix (`canquery` or historical `opencanada`). The check fails on a
+pending daemon reload, launcher override, one-shot worker, different working
+directory, manifest or process label, or a service change during inspection.
+It emits only commits and PIDs. Do not log environment files or process environments.
+
+```bash
+sudo /usr/bin/python3 -I /usr/local/lib/canquery/runtime-release.py verify \
+  --unit-prefix "$UNIT_PREFIX" --api "$API_SHA" --ingest "$INGEST_SHA" --map "$MAP_SHA"
+```
+
+For each changed service, set `LINK` to its absolute link path from the table,
+`TARGET` to its verified sealed release and `PREVIOUS` to its own absolute
+predecessor. Keep one operator in charge of the entire transition.
+
+```bash
+sudo python3 -I "$RELEASE_FINAL/deploy/release.py" activate --release "$TARGET" \
+  --current "$LINK" --expected-current "$PREVIOUS"
+```
+
+Repeat with `--apply` only at the authorized transition. The helper checks the
+predecessor again under a directory lock, then atomically replaces that link.
+Only changed processes restart. Verify the approved set, readiness, queue
+health, file ownership, frontend assets, CSP and representative workflows.
+If the check fails, pause further promotions. For an approved compatible
+rollback, reverse the target and predecessor **per changed link**, repeating
+both checks. If a partial transition leaves a stopped service, first reconcile
+every link and surviving PID against the transition record. Confirm the
+complete set after recovery. Never roll a worker back to an incompatible
+queue implementation. Keep forward migrations, ledgers, schedules, backup
+references and the release directories of all live and rollback processes.
+
+## Operations releases
 
 Install the verified `operations/backup-upload.cjs` in a separate root-owned,
 read-only `/opt/canquery-operations/releases/<commit>` with the matching tracked

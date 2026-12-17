@@ -1,4 +1,4 @@
-const { openValidatedResponse } = require('./csvDownload');
+const { openValidatedResponse, retryAfterMs } = require('./csvDownload');
 
 function publicJsonError(message, code = 'UPSTREAM_JSON', status) {
     const err = new Error(message);
@@ -32,7 +32,7 @@ async function fetchPublicBuffer(url, {
     let lastError;
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error('upstream JSON timed out')), timeoutMs);
+        const timer = setTimeout(() => controller.abort(publicJsonError('upstream JSON timed out', 'UPSTREAM_JSON_TIMEOUT')), timeoutMs);
         try {
             const { response } = await openValidatedResponse(url, {
                 signal: controller.signal,
@@ -43,8 +43,10 @@ async function fetchPublicBuffer(url, {
             });
             const status = Number(response.statusCode);
             if (status === 429 || status >= 500) {
+                const error = publicJsonError('upstream JSON returned ' + status, 'UPSTREAM_JSON_RETRY', status);
+                error.retryAfterMs = retryAfterMs(response.headers?.['retry-after']);
                 response.destroy();
-                throw publicJsonError('upstream JSON returned ' + status, 'UPSTREAM_JSON_RETRY', status);
+                throw error;
             }
             if (status < 200 || status >= 300) {
                 response.destroy();

@@ -41,10 +41,12 @@ function levelFromKinds(kind) {
         WHEN bool_or(${kind} = 'country') THEN 'federal' END`;
 }
 
-const DATASET_LEVEL = `coalesce(d.jurisdiction, (
-    SELECT ${levelFromKinds('lp.kind')}
-    FROM dataset_places ldp JOIN places lp ON lp.id = ldp.place_id
-    WHERE ldp.dataset_id = d.id AND ldp.relationship = 'direct'))`;
+// Compute the fallback once per dataset. A correlated aggregate across the
+// whole catalogue can make even a short page pay for PostgreSQL JIT.
+const PLACE_LEVELS = `SELECT dp.dataset_id, ${levelFromKinds('p.kind')} AS level
+    FROM dataset_places dp JOIN places p ON p.id = dp.place_id
+    WHERE dp.relationship = 'direct'
+    GROUP BY dp.dataset_id`;
 
 // Same definition as queryable_count: a live DataStore table or a ready
 // prepared copy. Uncorrelated sets are hashed once per statement.
@@ -66,7 +68,10 @@ const match = {
     keyword: param => `(d.keywords_en && ${param}::text[] OR d.keywords_fr && ${param}::text[])`,
     source: param => `EXISTS (
                SELECT 1 FROM dataset_sources ds2 WHERE ds2.dataset_id = d.id AND ds2.source_id = ANY(${param}::text[]))`,
-    level: param => `${DATASET_LEVEL} = ANY(${param}::text[])`
+    level: param => `(d.jurisdiction = ANY(${param}::text[]) OR (
+        d.jurisdiction IS NULL AND d.id IN (
+            SELECT pl.dataset_id FROM (${PLACE_LEVELS}) pl WHERE pl.level = ANY(${param}::text[])
+        )))`
 };
 
 // A data-bearing resource: a live DataStore table, a prepared copy, a map, or a
@@ -158,6 +163,6 @@ const RESOURCE_LASTMOD = 'LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_mo
 const CATALOGUE_LASTMOD = 'LEAST(GREATEST(COALESCE(r.last_modified, d.metadata_modified), guide.reviewed), now())';
 const DATASET_LASTMOD = 'GREATEST(d.metadata_modified, pin.changed)';
 
-module.exports = { LEVELS, listParam, upper, selectedPlaceCte, levelFromKinds, DATASET_LEVEL, HAS_TABLE, HAS_MAP, match, dataBearingResource,
+module.exports = { LEVELS, listParam, upper, selectedPlaceCte, PLACE_LEVELS, HAS_TABLE, HAS_MAP, match, dataBearingResource,
     INDEXABLE_RESOURCE, indexableDataset, RESOURCE_PIN_JOIN, DATASET_PIN_JOIN, RESOURCE_LASTMOD, DATASET_LASTMOD,
     guidedMaps, mapGuideCte, MAP_GUIDE_JOIN, CATALOGUE_LASTMOD };

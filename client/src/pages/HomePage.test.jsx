@@ -10,10 +10,10 @@ vi.mock('../components/RecentRail.jsx', () => ({ default: () => null }));
 vi.mock('../components/PopularRail.jsx', () => ({ default: () => null }));
 vi.mock('../components/HeroChartWidget.jsx', () => ({ default: () => null }));
 vi.mock('../api/catalog.js', () => ({
-  searchDatasets: vi.fn(), fetchOrganizations: vi.fn(), fetchStats: vi.fn(),
+  searchDatasets: vi.fn(), fetchDatasetFacets: vi.fn(), fetchOrganizations: vi.fn(), fetchStats: vi.fn(),
   fetchInsightCards: vi.fn(), fetchFeaturedPlaces: vi.fn(), fetchPlaces: vi.fn(), fetchSources: vi.fn()
 }));
-import { searchDatasets, fetchOrganizations, fetchStats, fetchInsightCards, fetchFeaturedPlaces, fetchPlaces, fetchSources } from '../api/catalog.js';
+import { fetchDatasetFacets, searchDatasets, fetchOrganizations, fetchStats, fetchInsightCards, fetchFeaturedPlaces, fetchPlaces, fetchSources } from '../api/catalog.js';
 import { SHARE } from '../test/chartAnalysis.js';
 
 const row = query => ({ id: query || 'all', name: query || 'all', title: { en: 'Results for ' + (query || 'all') },
@@ -38,6 +38,7 @@ function start(path = '/') {
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  fetchDatasetFacets.mockResolvedValue(facetMeta());
   searchDatasets.mockImplementation(async ({ q }) => ({ data: [row(q)], pagination: { nextCursor: null } }));
   fetchOrganizations.mockResolvedValue({ data: [
     { id: 'o1', name: 'old', title: { en: 'Old publisher', fr: 'Ancien diffuseur' }, dataset_count: 1 },
@@ -115,8 +116,7 @@ test('one card is enough to display the chart section', async () => {
 });
 
 test('while filtering, the sidebar counts publishers and sources and can be retried', async () => {
-  searchDatasets.mockImplementation(async () => ({ data: [row('oshawa')], pagination: { nextCursor: null },
-    meta: facetMeta([{ value: 'old', label: { en: 'Old publisher' }, count: 1 }], [{ value: 'federal', label: { en: 'Federal portal' }, count: 1 }]) }));
+  fetchDatasetFacets.mockResolvedValue(facetMeta([{ value: 'old', label: { en: 'Old publisher' }, count: 1 }], [{ value: 'federal', label: { en: 'Federal portal' }, count: 1 }]));
   start('/?place=oshawa-on');
   expect(await screen.findByRole('checkbox', { name: 'Old publisher' })).toBeInTheDocument();
   expect(within(group('Publisher')).getByRole('checkbox', { name: 'Old publisher' })).not.toBeChecked();
@@ -126,12 +126,11 @@ test('while filtering, the sidebar counts publishers and sources and can be retr
   expect(screen.queryByRole('combobox', { name: 'All organizations' })).toBeNull();
   expect(fetchOrganizations).not.toHaveBeenCalled();
   expect(fetchSources).not.toHaveBeenCalled();
-  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ place: 'oshawa-on', facets: true, lang: 'en', limit: 20 }));
-  searchDatasets.mockImplementation(async () => ({ data: [row('toronto')], pagination: { nextCursor: null }, meta: { total: null, facets: null } }));
+  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ place: 'oshawa-on', limit: 20 }));
+  fetchDatasetFacets.mockResolvedValue(null);
   fireEvent.change(screen.getByRole('combobox', { name: 'Choose a place' }), { target: { value: 'toronto-on' } });
   expect(await screen.findByText('Counts are temporarily unavailable.')).toBeInTheDocument();
-  searchDatasets.mockImplementation(async () => ({ data: [row('toronto')], pagination: { nextCursor: null },
-    meta: facetMeta([{ value: 'toronto', label: { en: 'Toronto publisher' }, count: 4 }]) }));
+  fetchDatasetFacets.mockResolvedValue(facetMeta([{ value: 'toronto', label: { en: 'Toronto publisher' }, count: 4 }]));
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('checkbox', { name: 'Toronto publisher' })).toBeInTheDocument();
   expect(screen.queryByText('Counts are temporarily unavailable.')).toBeNull();
@@ -139,18 +138,18 @@ test('while filtering, the sidebar counts publishers and sources and can be retr
 
 test('an obsolete count response cannot replace newer counts', async () => {
   let resolveOld;
-  searchDatasets.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
-  searchDatasets.mockImplementation(async () => ({ data: [row('toronto')], pagination: { nextCursor: null },
-    meta: facetMeta([{ value: 'new', label: { en: 'New publisher' }, count: 2 }]) }));
+  fetchDatasetFacets.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+  fetchDatasetFacets.mockResolvedValue(facetMeta([{ value: 'new', label: { en: 'New publisher' }, count: 2 }]));
   start('/?place=oshawa-on');
-  await waitFor(() => expect(searchDatasets).toHaveBeenCalled());
+  expect(await screen.findByText('Results for all')).toBeInTheDocument();
+  expect(fetchDatasetFacets).toHaveBeenCalledWith({ place: 'oshawa-on', lang: 'en' }, expect.any(Object));
   await screen.findByRole('option', { name: 'Toronto (2)' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Choose a place' }), { target: { value: 'toronto-on' } });
   expect(await screen.findByRole('checkbox', { name: 'New publisher' })).toBeInTheDocument();
-  await act(async () => resolveOld({ data: [row('obsolete')], pagination: { nextCursor: null },
-    meta: facetMeta([{ value: 'obsolete', label: { en: 'Obsolete' }, count: 1 }]) }));
+  expect(fetchDatasetFacets.mock.calls[0][1].signal.aborted).toBe(true);
+  await act(async () => resolveOld(facetMeta([{ value: 'obsolete', label: { en: 'Obsolete' }, count: 1 }])));
   expect(screen.queryByRole('checkbox', { name: 'Obsolete' })).toBeNull();
-  expect(screen.queryByText('Results for obsolete')).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'New publisher' })).toBeInTheDocument();
 });
 
 test('same-route searches and Back/Forward update every filter and the displayed results', async () => {
@@ -219,14 +218,14 @@ test('Reset clears the search, filters and order but keeps the place chosen in t
 });
 
 test('order and removable chips update the search', async () => {
-  searchDatasets.mockImplementation(async ({ q }) => ({ data: [row(q)], pagination: { nextCursor: null },
-    meta: facetMeta([{ value: 'old', label: { en: 'Old publisher' }, count: 1 }]) }));
+  fetchDatasetFacets.mockResolvedValue(facetMeta([{ value: 'old', label: { en: 'Old publisher' }, count: 1 }]));
   start('/?q=parks&org=old');
   expect(await screen.findByText('Results for parks')).toBeInTheDocument();
   const order = screen.getByRole('combobox', { name: 'Order by' });
   expect(within(order).getAllByRole('option').map(option => option.textContent)).toEqual(['Best match', 'Recently updated', 'Title A–Z', 'Title Z–A']);
   fireEvent.change(order, { target: { value: 'title' } });
   await waitFor(() => expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'title', lang: 'en', org: ['old'] })));
+  expect(fetchDatasetFacets).toHaveBeenCalledTimes(1);
   fireEvent.click(await screen.findByRole('button', { name: 'Remove filter: Old publisher' }));
   await waitFor(() => expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ org: undefined, sort: 'title' })));
   expect(screen.getByTestId('location').textContent).toBe('/?q=parks&sort=title');
@@ -252,7 +251,7 @@ test('the All Canada directory link clears a remembered geographical filter', as
 
 test('before a search, quick filters show whole-catalogue counts and open the filtered results', async () => {
   searchDatasets.mockImplementation(async ({ level }) => ({ data: [row(level ? 'federal' : 'preview')],
-    pagination: { nextCursor: null }, meta: facetMeta() }));
+    pagination: { nextCursor: null } }));
   start();
   const quick = await screen.findByRole('group', { name: 'Filter by' });
   const federal = within(quick).getByRole('button', { name: 'Federal' });
@@ -267,12 +266,12 @@ test('before a search, quick filters show whole-catalogue counts and open the fi
   expect(await screen.findByText('Results for federal')).toBeInTheDocument();
   expect(within(group('Government level')).getByRole('checkbox', { name: 'Federal' })).toBeChecked();
   expect(within(quick).getByRole('button', { name: 'Federal' })).toHaveAttribute('aria-pressed', 'true');
-  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ level: ['federal'], facets: true, limit: 20 }));
+  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ level: ['federal'], limit: 20 }));
 });
 
 test('while searching, the quick filters follow the search counts and the examples step aside', async () => {
-  searchDatasets.mockImplementation(async ({ q }) => ({ data: [row(q)], pagination: { nextCursor: null },
-    meta: q ? facetMeta() : { total: 64232, facets: { ...facetMeta().facets, level: [{ value: 'federal', count: 36090 }] } } }));
+  fetchDatasetFacets.mockImplementation(async ({ q }) =>
+    q ? facetMeta() : { total: 64232, facets: { ...facetMeta().facets, level: [{ value: 'federal', count: 36090 }] } });
   start();
   const quick = await screen.findByRole('group', { name: 'Filter by' });
   await waitFor(() => expect(within(quick).getByRole('button', { name: 'Federal' })).toHaveTextContent('36,090'));
@@ -293,7 +292,7 @@ test('All filters opens the filters on a narrow screen and moves focus there', a
   const scrollIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrollIntoView;
   try {
-    searchDatasets.mockImplementation(async ({ q }) => ({ data: [row(q)], pagination: { nextCursor: null }, meta: facetMeta() }));
+    searchDatasets.mockImplementation(async ({ q }) => ({ data: [row(q)], pagination: { nextCursor: null } }));
     start('/?q=parks');
     expect(await screen.findByText('Results for parks')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Filters' })).toBeNull();
@@ -320,7 +319,7 @@ test('an unfiltered visit offers six previews and a link to the full catalogue',
   }));
   start();
   expect(await screen.findAllByRole('link', { name: /^Results for preview-/ })).toHaveLength(6);
-  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 6, facets: true, lang: 'en' }));
+  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 6 }));
   expect(screen.getByRole('link', { name: /Browse all datasets/ })).toHaveAttribute('href', '/datasets');
   expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 });
@@ -358,9 +357,9 @@ test('Load more and Back/Forward switch cleanly between previews and search resu
 test('clearing the last filter restores preview mode', async () => {
   start('/?format=CSV');
   expect(await screen.findByText('Results for all')).toBeInTheDocument();
-  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 20, format: ['CSV'], facets: true }));
+  expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 20, format: ['CSV'] }));
   fireEvent.click(within(group('Format')).getByRole('checkbox', { name: 'CSV' }));
-  await waitFor(() => expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ format: undefined, facets: true, limit: 6 })));
+  await waitFor(() => expect(searchDatasets).toHaveBeenLastCalledWith(expect.objectContaining({ format: undefined, limit: 6 })));
   expect(await screen.findByRole('link', { name: /Browse all datasets/ })).toBeInTheDocument();
 });
 

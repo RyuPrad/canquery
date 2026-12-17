@@ -1,4 +1,5 @@
 const defaultPool = require('../db/pool');
+const { withMunicipalSyncLock } = require('../db/catalogSyncLock');
 const { getSourceAdapter } = require('./sourceAdapters');
 const {
     upsertCatalogSource,
@@ -10,7 +11,8 @@ const {
     replaceResourceMaps,
     refreshOrganizationDatasetCounts,
     sweepMissingDatasets,
-    insertSyncRun
+    startSourceRun,
+    finishSourceRun
 } = require('../db/catalogWriteQueries');
 const { upsertMapCandidates, sweepMapCandidates } = require('../db/mapIndexQueries');
 
@@ -69,8 +71,30 @@ async function previewCatalogueDiff(db, sourceId, admittedExternalIds, keptExter
     };
 }
 
-async function syncMunicipalSource(source, {
-    pool = defaultPool,
+async function syncMunicipalSource(source, options = {}) {
+    const pool = options.pool || defaultPool;
+    if (options.dryRun) return syncSource(source, pool, options);
+    let run;
+    try {
+        return await withMunicipalSyncLock(pool, source.id, async (client, session) => {
+            await upsertCatalogSource(client, source);
+            run = { id: await startSourceRun(client, source.id), session };
+            return syncSource(source, client, options, run);
+        });
+    } finally {
+        // A dead session has released its lock and been discarded. Only the
+        // unfinished receipt can be retried on a fresh connection.
+        if (run?.failure) {
+            try {
+                await finishSourceRun(pool, run.failure);
+            } catch (error) {
+                (options.log || console).error('municipal sync run log failed: ' + error.message);
+            }
+        }
+    }
+}
+
+async function syncSource(source, client, {
     dryRun = false,
     limit = null,
     fetchJson,
@@ -80,21 +104,18 @@ async function syncMunicipalSource(source, {
     sourceAdapter,
     knownKeys,
     log = console
-} = {}) {
-    const startedAt = new Date();
-    let ok = false;
-    let errorMessage = null;
-    let summary = null;
-    const adapter = sourceAdapter || getSourceAdapter(source.kind);
-    if (!dryRun) await upsertCatalogSource(pool, source);
+} = {}, run) {
     try {
+        const adapter = sourceAdapter || getSourceAdapter(source.kind);
         // An adapter that maps changed upstream records back to the identities already stored reads them first.
         const storedKeys = adapter.usesKnownKeys
-            ? (knownKeys || await listStoredExternalIds(pool, source.id))
+            ? (dryRun && knownKeys ? knownKeys : await listStoredExternalIds(client, source.id))
             : undefined;
         const discovered = await adapter.discover(source, { fetchJson, knownKeys: storedKeys, limit });
+        run?.session.assertConnected();
         const records = limit == null ? discovered : discovered.slice(0, limit);
         const results = await mapConcurrent(records, concurrency, record => adapter.enrichRecord(record, source, { fetchJson }));
+        run?.session.assertConnected();
         const included = results.filter(result => result && result.status === 'included').map(result => result.value);
         const excluded = results.filter(result => result && result.status === 'excluded');
         const failed = results.filter(result => result && result.status === 'failed');
@@ -113,7 +134,7 @@ async function syncMunicipalSource(source, {
         const keepExternalIds = Array.from(new Set(included.map(row => row.externalId).concat(failedExternalIds)));
         if (included.length === 0) throw new Error('catalogue source produced no eligible records');
 
-        summary = {
+        const summary = {
             source_id: source.id,
             discovered: discovered.length,
             ...(discovered.expansion ? { expansion: discovered.expansion } : {}),
@@ -159,17 +180,15 @@ async function syncMunicipalSource(source, {
         if (dryRun) {
             if (compareCatalogue) {
                 summary.catalogue_diff = await previewCatalogueDiff(
-                    pool,
+                    client,
                     source.id,
                     included.map(row => row.externalId),
                     keepExternalIds
                 );
             }
-            ok = true;
             return summary;
         }
 
-        const client = await pool.connect();
         try {
             await client.query('BEGIN');
             const organizations = uniqueBy(included.map(row => row.organization), 'id');
@@ -204,35 +223,34 @@ async function syncMunicipalSource(source, {
                 });
             }
             await refreshOrganizationDatasetCounts(client);
+            const logged = await finishSourceRun(client, {
+                id: run.id, finishedAt: new Date(), ok: true,
+                datasets: summary.included, resources: Object.values(summary.formats).reduce((a, b) => a + b, 0)
+            });
+            if (!logged) throw new Error('municipal sync receipt was no longer open');
             await client.query('COMMIT');
         } catch (error) {
             try { await client.query('ROLLBACK'); } catch {}
             throw error;
-        } finally {
-            client.release();
         }
-        ok = true;
         return summary;
     } catch (error) {
-        errorMessage = error.message;
-        throw error;
-    } finally {
-        if (!dryRun) {
-            try {
-                await insertSyncRun(pool, {
-                    kind: 'source',
-                    sourceId: source.id,
-                    startedAt,
-                    finishedAt: new Date(),
-                    ok,
-                    datasetsUpserted: summary ? summary.included : 0,
-                    resourcesUpserted: summary ? Object.values(summary.formats).reduce((a, b) => a + b, 0) : 0,
-                    error: errorMessage
-                });
-            } catch (runError) {
-                log.error('municipal sync run log failed: ' + runError.message);
+        if (run) {
+            const { lost } = run.session;
+            run.failure = {
+                id: run.id, finishedAt: lost?.at || new Date(), ok: false,
+                error: (lost?.error || error).message
+            };
+            if (!lost) {
+                try {
+                    await finishSourceRun(client, run.failure);
+                    run.failure = null;
+                } catch {
+                    // The caller will retry this receipt after releasing the session.
+                }
             }
         }
+        throw error;
     }
 }
 

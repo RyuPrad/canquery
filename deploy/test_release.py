@@ -148,6 +148,20 @@ class ReleasePromotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'root-owned and read-only'):
             release.activate(self.destination, current, str(self.repo))
 
+    def test_worker_pin_requires_a_direct_immutable_predecessor(self):
+        current = self.base / 'current'
+        worker = self.base / 'ingest-current'
+        self.assertEqual(release.predecessor(worker, 'none'), 'none')
+        current.symlink_to(self.repo)
+        worker.symlink_to(current)
+        for expected in ('none', self.repo, current):
+            with self.assertRaisesRegex(ValueError, 'drifted'):
+                release.predecessor(worker, expected)
+        replacement = self.base / 'replacement'
+        replacement.symlink_to(self.repo)
+        replacement.replace(worker)
+        self.assertEqual(release.predecessor(worker, self.repo), str(self.repo))
+
     def test_extension_dependencies_are_verified_against_their_own_lockfile(self):
         enterprise = self.repo / 'server/enterprise'
         enterprise.mkdir()

@@ -404,6 +404,24 @@ function setProgress(db, key, value) {
     return db.query(sql, [key, JSON.stringify(value)]);
 }
 
+// Reserve a receipt before contacting the portal. Health reads only finished
+// runs. A lost COMMIT response must never turn a published run into a failure.
+async function startSourceRun(db, sourceId) {
+    const result = await db.query(`
+        INSERT INTO sync_runs (kind, source_id) VALUES ('source', $1) RETURNING id
+    `, [sourceId]);
+    return result.rows[0].id;
+}
+
+async function finishSourceRun(db, { id, finishedAt, ok, datasets = 0, resources = 0, error = null }) {
+    const result = await db.query(`
+        UPDATE sync_runs
+        SET finished_at = $2, ok = $3, datasets_upserted = $4, resources_upserted = $5, error = $6
+        WHERE id = $1 AND kind = 'source' AND finished_at IS NULL
+    `, [id, finishedAt, ok, datasets, resources, error]);
+    return result.rowCount === 1;
+}
+
 function insertSyncRun(db, run) {
     const sql = `
         INSERT INTO sync_runs (kind, source_id, started_at, finished_at, ok, datasets_upserted, resources_upserted, error)
@@ -434,5 +452,7 @@ module.exports = {
     sweepMissingDatasets,
     getProgress,
     setProgress,
+    startSourceRun,
+    finishSourceRun,
     insertSyncRun
 };
