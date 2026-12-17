@@ -168,6 +168,35 @@ function definitiveFailure(error) {
     return error.code === 'UPSTREAM_JSON_STATUS' && DEFINITIVE_ERRORS.has(Number(error.status));
 }
 
+function tilesOnly(metadata) {
+    return typeof metadata?.capabilities === 'string' &&
+        metadata.capabilities.split(',').some(value => value.trim().toLowerCase() === 'tilesonly');
+}
+
+function readServiceRoot(fetchJson, service, http, cache) {
+    let answer = cache?.get(service.root);
+    if (!answer) {
+        answer = Promise.resolve()
+            .then(() => fetchJson(withJson(service.root), http))
+            .then(value => ({ ok: true, value }), error => ({ ok: false, error }));
+        cache?.set(service.root, answer);
+    }
+    return answer;
+}
+
+// Cached imagery and legend layers can deliberately omit the fields member.
+// Require both the stored numbered identity and the tile service's own listing.
+async function storedTileDescription(record, identity, layer, metadata, fetchJson, http) {
+    if (!record[KNOWN] || identity.layerId !== layer.id || metadata.id !== layer.id ||
+        metadata.type !== 'Feature Layer' || typeof metadata.name !== 'string' || !metadata.name.trim() ||
+        Object.hasOwn(metadata, 'fields')) return false;
+    const service = serviceInfo(layer.url);
+    if (service?.layerId !== layer.id || !/^https:\/\/tiles\.arcgis\.com\/.*\/MapServer$/i.test(service.root)) return false;
+    const { ok, value } = await readServiceRoot(fetchJson, service, http, record[ROOTS]);
+    return ok && !serviceError(value) && tilesOnly(value) && describesService(value, new Set([String(layer.id)])) &&
+        leavesOf({ layers: value.layers }).some(leaf => leaf.id === layer.id);
+}
+
 // Whether a readable service root says a layer is gone: it lists layers or tables, but neither the layer that was
 // read nor the record's own layer id. A service republished with new layer ids leaves its items naming the old
 // ones (Summerland, November 2026), and some ArcGIS Server versions answer such an id with error 500 "json" rather
@@ -176,14 +205,7 @@ function definitiveFailure(error) {
 async function layerGone(fetchJson, layer, http, cache) {
     const service = serviceInfo(layer.url);
     if (!service) return false;
-    let answer = cache ? cache.get(service.root) : null;
-    if (!answer) {
-        answer = Promise.resolve()
-            .then(() => fetchJson(withJson(service.root), http))
-            .then(value => ({ ok: true, value }), error => ({ ok: false, error }));
-        if (cache) cache.set(service.root, answer);
-    }
-    const result = await answer;
+    const result = await readServiceRoot(fetchJson, service, http, cache);
     const ids = [layer.id, service.layerId].filter(id => id != null).map(Number);
     if (!result.ok || serviceError(result.value) || !describesService(result.value, new Set(ids.map(String)))) return false;
     const listed = array(result.value.layers).concat(array(result.value.tables))
@@ -486,8 +508,10 @@ async function enrichRecord(record, source, options = {}) {
         // layer was withdrawn. Only a confirmed non-leaf can be swept.
         const type = typeof metadata?.type === 'string' ? collapse(metadata.type).toLowerCase() : '';
         if (isNonLeaf(type)) return { status: 'excluded', reason: 'non-leaf-layer', externalId: canonicalKey(identity) };
-        if (!serviceIsLeaf(metadata) || !Array.isArray(metadata.fields) ||
-            metadata.fields.some(field => typeof field?.name !== 'string' || !field.name.trim())) {
+        const validFields = Array.isArray(metadata?.fields) &&
+            metadata.fields.every(field => typeof field?.name === 'string' && field.name.trim());
+        if (!serviceIsLeaf(metadata) ||
+            (!validFields && !await storedTileDescription(record, identity, layer, metadata, fetchJson, options.http))) {
             if (record[KNOWN] === false) return { status: 'excluded', reason: 'layer-unreadable', externalId: canonicalKey(identity) };
             return { status: 'failed', error: new Error('ArcGIS response did not describe the layer') };
         }
@@ -696,8 +720,7 @@ function describesService(metadata, stored) {
     const entries = lists.flat();
     if (!entries.length) {
         if (!stored?.size) return true;
-        return stored.size === 1 && stored.has('item') &&
-            collapse(metadata.capabilities).split(',').some(value => value.trim().toLowerCase() === 'tilesonly');
+        return stored.size === 1 && stored.has('item') && tilesOnly(metadata);
     }
     const seen = new Set();
     for (const entry of entries) {
@@ -710,8 +733,13 @@ function describesService(metadata, stored) {
     // A null sibling list cannot establish a deletion or resolve an item
     // to its sole layer. Fully identified numbered layers can still load.
     if (metadata.layers === null || metadata.tables === null) {
+        // Kingston's cached imagery lists multiple leaves and no tables.
+        // Its parent stays a link only when every stored layer is present.
+        const leaves = new Set(leavesOf(metadata).map(leaf => leaf.id));
         for (const key of stored || []) {
-            if (key === 'item' || !seen.has(Number(key))) return false;
+            if (key === 'item') {
+                if (!tilesOnly(metadata) || metadata.tables !== null || leaves.size < 2) return false;
+            } else if (!leaves.has(Number(key))) return false;
         }
     }
     return true;

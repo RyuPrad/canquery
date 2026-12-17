@@ -764,6 +764,96 @@ describe('ArcGIS Hub records listed at service level (November 2026 feeds)', () 
         }
     });
 
+    test('a tile-only imagery service with null tables keeps its parent link and listed layers', async () => {
+        const source = getSource('oshawa-hub');
+        const layers = [
+            { id: 0, subLayerIds: [1, 2, 3] }, { id: 1, name: 'Boundary' },
+            { id: 2, name: 'Footprint' }, { id: 3, name: 'Image' }
+        ];
+        const fetchJson = answers({
+            [ROOT + '?f=json']: { layers, tables: null, capabilities: 'Map,TilesOnly,Tilemap' },
+            [ROOT + '/1?f=json']: LAYER_JSON,
+            [ROOT + '/2?f=json']: LAYER_JSON
+        });
+        const knownKeys = [ITEM_ID + ':item', ITEM_ID + ':1', ITEM_ID + ':2'];
+        const records = await adapter.expandServiceRecords([serviceRecord()], source, { fetchJson, knownKeys });
+        expect(keys(records)).toEqual(knownKeys);
+        const results = await Promise.all(records.map(entry => adapter.enrichRecord(entry, source, { fetchJson })));
+        expect(results.map(result => result.status)).toEqual(['included', 'included', 'included']);
+        expect(results.map(result => result.value.resource.format)).toEqual(['API', 'CSV', 'CSV']);
+    });
+
+    test('a stored tile layer without fields needs a matching leaf and explicit TilesOnly confirmation', async () => {
+        const source = getSource('oshawa-hub');
+        const root = 'https://tiles.arcgis.com/tiles/org/arcgis/rest/services/Legend/MapServer';
+        const record = serviceRecord({
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: root }]
+        });
+        const rootInfo = { layers: [{ id: 46, name: 'Legend' }], tables: null, capabilities: 'Map,TilesOnly,Tilemap' };
+        const description = { id: 46, name: 'Legend', type: 'Feature Layer', geometryType: 'esriGeometryPolygon' };
+        const read = async (changes, service = rootInfo, stored = true) => {
+            const fetchJson = answers({
+                [root + '?f=json']: service,
+                [root + '/46?f=json']: { ...description, ...changes }
+            });
+            const [layer] = await adapter.expandServiceRecords([record], source, {
+                fetchJson, knownKeys: stored ? [ITEM_ID + ':46'] : []
+            });
+            const result = await adapter.enrichRecord(layer, source, { fetchJson });
+            expect(fetchJson.mock.calls.filter(([url]) => url === root + '?f=json')).toHaveLength(1);
+            return result;
+        };
+        const result = await read({});
+        expect(result.status).toBe('included');
+        expect(result.value.map).toMatchObject({ fields: [], geometryType: 'polygon', serviceUrl: root + '/46' });
+        expect((await read({}, rootInfo, false)).reason).toBe('layer-unreadable');
+        expect((await read({}, { ...rootInfo, capabilities: 'Map' })).status).toBe('failed');
+        for (const change of [{ id: 47 }, { name: '' }, { fields: null }, { fields: [{}] }, { type: 'Table' }]) {
+            expect((await read(change)).status).toBe('failed');
+        }
+    });
+
+    test('an explicit tile layer with no fields stays protected when its root cannot confirm it', async () => {
+        const source = getSource('oshawa-hub');
+        const root = 'https://tiles.arcgis.com/tiles/org/arcgis/rest/services/Boundaries/MapServer';
+        const layer = serviceRecord({
+            identifier: 'https://www.arcgis.com/home/item.html?id=' + ITEM_ID + '&sublayer=1',
+            distribution: [{ format: 'ArcGIS GeoServices REST API', accessURL: root + '/1' }]
+        });
+        for (const reply of [
+            httpError(503), { error: { code: 500 } },
+            { capabilities: 'TilesOnly', layers: [{ id: 2 }] },
+            { capabilities: 'TilesOnly', layers: [{ id: 1, subLayerIds: [2] }, { id: 2 }] }
+        ]) {
+            const fetchJson = answers({
+                [root + '?f=json']: reply,
+                [root + '/1?f=json']: { id: 1, name: 'Boundary', type: 'Feature Layer', geometryType: 'esriGeometryPolygon' }
+            });
+            const [entry] = await adapter.expandServiceRecords([layer], source, {
+                fetchJson, knownKeys: [ITEM_ID + ':1']
+            });
+            expect((await adapter.enrichRecord(entry, source, { fetchJson })).status).toBe('failed');
+            expect(fetchJson).toHaveBeenCalledWith(root + '?f=json', undefined);
+        }
+    });
+
+    test('a null table list cannot prove a layer disappeared or identify a single remaining layer', async () => {
+        const source = getSource('oshawa-hub');
+        for (const [layers, capabilities, stored] of [
+            [[{ id: 1 }, { id: 3 }], 'Map,TilesOnly', ['item', '1', '2']],
+            [[{ id: 0, subLayerIds: [1] }, { id: 1 }], 'Map,TilesOnly', ['item']],
+            [[{ id: 1 }, { id: 2 }], 'Map', ['item', '1', '2']]
+        ]) {
+            const fetchJson = answers({ [ROOT + '?f=json']: { layers, tables: null, capabilities } });
+            const knownKeys = stored.map(key => ITEM_ID + ':' + key);
+            const records = await adapter.expandServiceRecords([serviceRecord()], source, { fetchJson, knownKeys });
+            expect(keys(records)).toEqual(knownKeys);
+            for (const entry of records) {
+                expect((await adapter.enrichRecord(entry, source, { fetchJson })).status).toBe('failed');
+            }
+        }
+    });
+
     test('a tile-only service, which names its layers as null, is a link when stored and is left out otherwise', async () => {
         const fetchJson = answers({ [ROOT + '?f=json']: { currentVersion: 11, layers: null, tables: null, capabilities: 'Map,TilesOnly' } });
         const stored = await adapter.expandServiceRecords([serviceRecord()], getSource('oshawa-hub'), {
