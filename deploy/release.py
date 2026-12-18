@@ -14,6 +14,8 @@ import uuid
 MANIFEST = 'release-manifest.json'
 RECEIPT = 'stage-receipt.json'
 ASSET_PREFIX = 'client/dist/assets/'
+CHART_HELPER = 'server/native/bin/canquery-charts'
+CHART_CRATE = 'server/native/charts/'
 HASHED_ASSET = re.compile(r'^.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$')
 # Each package root installs its own locked dependencies; the hosted extension
 # root exists only in releases that ship it.
@@ -101,7 +103,16 @@ def verify_archive(archive, checksum, commit, checkout):
             source_mode = 0o755 if item.mode & 0o111 else 0o644
             if files[item.name] != (native.extractfile(item).read(), source_mode):
                 raise ValueError('Source bytes differ from reviewed commit: ' + item.name)
-    if any(name not in (MANIFEST, 'operations/backup-upload.cjs') and name not in tracked and not name.startswith('client/dist/') for name in files):
+    if any(name.startswith(('server/native/bin/', CHART_CRATE + 'target/')) for name in tracked):
+        raise ValueError('Native build outputs must not be tracked')
+    generated = {MANIFEST, 'operations/backup-upload.cjs'}
+    if any(name.startswith(CHART_CRATE) for name in tracked):
+        if not all(CHART_CRATE + name in tracked for name in ('Cargo.toml', 'Cargo.lock', 'src/main.rs')):
+            raise ValueError('Missing chart helper source or lockfile')
+        if CHART_HELPER not in files or not files[CHART_HELPER][0] or files[CHART_HELPER][1] != 0o755:
+            raise ValueError('The executable chart helper is required')
+        generated.add(CHART_HELPER)
+    if any(name not in generated and name not in tracked and not name.startswith('client/dist/') for name in files):
         raise ValueError('Unexpected generated release file')
     for required in ('client/dist/index.html', 'client/dist/asset-manifest.json', 'server/package-lock.json'):
         if required not in files:

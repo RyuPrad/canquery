@@ -1,0 +1,27 @@
+[package]
+name = "canquery-charts"
+version = "0.1.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+libc = "0.2"
+serde = {version="1",features=["derive"]}
+serde_json = {version="1",features=["preserve_order","float_roundtrip"]}
+regex = "1"
+chrono = "0.4"
+unicode-normalization = "0.1"
+indexmap = "2"
+rustc-hash = "2"
+tokio-postgres = "0.7"
+tokio = {version="1", features=["rt","net","time","io-util"]}
+futures-util = {version="0.3",default-features=false,features=["std"]}
+polars-core = {version="=0.55.2", default-features=false, features=["algorithm_group_by"]}
+
+[profile.release]
+codegen-units = 8
+strip = "debuginfo"
+
+[profile.release.package."polars-core"]
+codegen-units = 128
+opt-level = 3

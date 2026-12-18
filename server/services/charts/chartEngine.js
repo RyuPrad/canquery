@@ -10,6 +10,7 @@ const { requestSignal } = require('../../utils/requestContext');
 const chartQueries = require('../../db/chartQueries');
 const { buildWhereAndParams } = require('../../db/storeQueries');
 const { samplePlan, profileSample } = require('./profile');
+const native = require('./native');
 const { buildTableModel, publicModel, hiddenTwin, pinnedModel } = require('./model');
 const { listCandidates, pickDiverse, automaticMeasure, LONG_SUMS } = require('./candidates');
 const { shapeCategory, shapeTime, shapeWide, detectTotalMembers, latestPeriod, periodRange } = require('./validate');
@@ -71,26 +72,42 @@ const timedOutRecently = key => (timedOut.get(key) || 0) > Date.now();
 // Requests that need the same work share it. A request that joined another's
 // computation does not share its fate: if that request ends and takes its
 // reader with it, the joiner computes for itself.
+const readerCancelled = new Error('Chart reader cancelled');
 async function shared(cache, key, compute, signal) {
+    signal?.throwIfAborted();
     if (timedOutRecently(key)) throw timeoutError();
     let ran = false;
-    const run = async () => {
+    let leave;
+    // Only joiners can stop waiting independently. The owner must finish
+    // cancelling the scan before giving up its slot and snapshot lease.
+    const cancelled = signal && new Promise((_, reject) => {
+        leave = () => reject(signal.reason);
+        signal.addEventListener('abort', leave, { once: true });
+    });
+    const run = async (owner = true) => {
         ran = true;
+        signal?.removeEventListener('abort', leave);
         try {
+            signal?.throwIfAborted();
             return await compute();
         } catch (error) {
+            // A disconnect may itself be an operational 499/504. Keep it
+            // private to this reader, including when a warmer joined it.
+            if (signal?.aborted) throw owner ? readerCancelled : signal.reason;
             if (error && error.publicCode === 'CHARTS_TIMEOUT') rememberTimeout(key);
             throw error;
         }
     };
-    if (!signal) return cache.get(key, run);
     try {
-        return await cache.get(key, run);
+        const work = cache.get(key, run);
+        return await (cancelled ? Promise.race([work, cancelled]) : work);
     } catch (error) {
-        signal.throwIfAborted();
+        signal?.throwIfAborted();
         // This request did the work, or the work itself failed: that is the answer.
-        if (ran || (error && error.isOperational)) throw error;
-        return cache.get(key, run, { deduplicate: false });
+        if (ran || (error !== readerCancelled && (!signal || error?.isOperational))) throw error;
+        return cache.get(key, () => run(false), { deduplicate: false });
+    } finally {
+        signal?.removeEventListener('abort', leave);
     }
 }
 
@@ -188,12 +205,18 @@ const refOf = column => ({ id: column.id, type: column.type });
  * The model of a table: what its columns are and how to clean them. Read
  * once per snapshot from a bounded sample and kept for a day.
  */
-async function getTableModel(table, { signal = requestSignal(), now } = {}) {
+async function getTableModel(table, { signal = requestSignal(), now, automatic = false } = {}) {
     return shared(modelCache, tableKey(table), async () => {
         const plan = samplePlan({ rowCount: table.rowCount, columns: table.columns });
-        const rows = await scan(() => chartQueries.readSample({ tableName: table.tableName, columns: table.columns, plan }, { timeoutMs: TIMEOUTS.sample }));
-        const profile = await profileSample({ columns: table.columns, rows, plan }, { signal });
-        return buildTableModel(profile, { rowCount: table.rowCount, now });
+        const input = { tableName: table.tableName, columns: table.columns, plan };
+        const modelOf = profile => buildTableModel(profile, { rowCount: table.rowCount, now });
+        const read = async timeoutMs => {
+            const rows = await chartQueries.readSample(input, { timeoutMs });
+            return modelOf(await profileSample({ columns: table.columns, rows, plan }, { signal }));
+        };
+        return scan(() => automatic
+            ? native.profile(input, { timeoutMs: TIMEOUTS.sample, signal }, read, modelOf)
+            : read(TIMEOUTS.sample));
     }, signal);
 }
 
@@ -349,13 +372,17 @@ function planBatch(model, specs, { totals = new Map(), lang = 'en', pinned = [],
         table: { records: model.records, blankTokens: new Set(model.blank_tokens || []) } };
 }
 
-async function runPlan(table, model, plan, { where, timeoutMs, scope = null }) {
-    const result = await scan(() => chartQueries.runBatch({
+async function runPlan(table, model, plan, { where, timeoutMs, scope = null, automatic = false, signal }) {
+    const input = {
         tableName: table.tableName, where, scope, excluded: model.excluded_rows, totals: plan.totals,
         sets: plan.sets.map(set => ({ key: set.key, rank: set.rank })),
         measures: plan.measures.map(measure => ({ column: measure.column, clean: measure.clean, only: measure.only,
             sentinels: (measure.model && measure.model.measure && measure.model.measure.sentinels) || [] }))
-    }, { timeoutMs }));
+    };
+    const read = remaining => chartQueries.runBatch(input, { timeoutMs: remaining });
+    const result = await scan(() => automatic
+        ? native.counts(input, { rowCount: table.rowCount, timeoutMs, signal }, read)
+        : read(timeoutMs));
     if (!result.grand) throw new AppError('chart batch returned no totals', 500);
     return result;
 }
@@ -500,7 +527,7 @@ function blockedOf(model, lang, pinned, values, levels, sums = 'all') {
  * @param {{ lang?: 'en' | 'fr', pins?: Array<{ column: string, op: 'eq', value: unknown }> }} [options]
  *   pins: equality filters on the columns that keep a measure from being added up
  */
-async function computeSelection(table, model, { lang = 'en', pins = [] } = {}) {
+async function computeSelection(table, model, { lang = 'en', pins = [], automatic, signal } = {}) {
     const started = Date.now();
     const pinned = pins.map(pin => pin.column);
     const where = whereOf(table, { filters: pins });
@@ -566,7 +593,8 @@ async function computeSelection(table, model, { lang = 'en', pins = [] } = {}) {
         const began = Date.now();
         let result;
         try {
-            result = await runPlan(table, model, plan, { where, timeoutMs: Math.max(1000, Math.min(TIMEOUTS.batch, remaining)) });
+            result = await runPlan(table, model, plan, { where, automatic, signal,
+                timeoutMs: Math.max(1000, Math.min(TIMEOUTS.batch, remaining)) });
         } catch (error) {
             // A later round that runs out of time keeps what the earlier ones found.
             if (statements === 0 || !error || error.publicCode !== 'CHARTS_TIMEOUT') throw error;
@@ -756,8 +784,8 @@ function selectionKey(table, model, lang, pins) {
     return tableKey(table) + '|s|' + langKey(model, lang) + '|' + JSON.stringify(pins.map(pin => [pin.column, pin.value]).sort());
 }
 
-async function getSelection(table, model, { lang, pins, signal = requestSignal() }) {
-    return shared(selectionCache, selectionKey(table, model, lang, pins), () => computeSelection(table, model, { lang, pins }), signal);
+async function getSelection(table, model, { lang, pins, automatic, signal = requestSignal() }) {
+    return shared(selectionCache, selectionKey(table, model, lang, pins), () => computeSelection(table, model, { lang, pins, automatic, signal }), signal);
 }
 
 // Scans a plan again while it keeps finding totals by their name, at most
@@ -893,10 +921,11 @@ function isWarm(table, { lang = 'en', q, filters = [], purpose = 'tab', limit = 
 async function analyzeSnapshot(table, options = {}) {
     const { lang = 'en', q, filters = [], purpose = 'tab', limit = CHART_LIMIT, signal = requestSignal() } = options;
     const work = async () => {
-        const base = await getTableModel(table, { signal });
+        const automatic = !q && !filters.length;
+        const base = await getTableModel(table, { signal, automatic });
         const pins = pinsOf(base, filters);
         const model = pinnedModel(base, pins);
-        const selection = await getSelection(table, model, { lang, pins, signal });
+        const selection = await getSelection(table, model, { lang, pins, automatic, signal });
         const picked = pickFor(selection.charts, { purpose, limit });
         const narrowed = Boolean(q) || filters.length > pins.length;
         let view = { charts: picked, skipped: selection.skipped, measures: selection.measures, rows: selection.rows, total_rows: selection.total_rows };

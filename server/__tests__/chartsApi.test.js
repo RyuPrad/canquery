@@ -152,6 +152,13 @@ describe('GET /web-api/v1/resources/:id/charts', () => {
         serve(row);
         const other = await request(app).get(chartsUrl('cleanEvents')).query({ snapshot: 'cqs1_' + 'a'.repeat(64) });
         expect([other.status, other.body.code]).toEqual([409, 'SNAPSHOT_UNAVAILABLE']);
+        for (const path of ['', '/custom']) {
+            const stale = await request(app).get(chartsUrl('cleanEvents') + path).query({
+                snapshot: 'cqs1_' + 'a'.repeat(64), filters: JSON.stringify({ Dropped: 'Active' }),
+                ...(path && { spec: JSON.stringify({ x: { column: 'Dropped' }, y: { agg: 'count' } }) })
+            });
+            expect([stale.status, stale.body.code]).toEqual([409, 'SNAPSHOT_UNAVAILABLE']);
+        }
         const same = await request(app).get(chartsUrl('cleanEvents')).query({ snapshot: snapshotInfo(row).id });
         expect(same.status).toBe(200);
         expect(store.touchLastAccessed).toHaveBeenCalledTimes(1);

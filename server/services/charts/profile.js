@@ -280,7 +280,7 @@ function profileColumn(column, values, raw, { complete, skip = new Set(), scale 
     const swappedDays = swappedDayMonth(real);
 
     // What a number column holds besides numbers and missing-value tokens.
-    const other = { cells: 0, distinct: 0, longest: 0, short: {}, recurring: {}, examples: [], echoes: 0 };
+    const other = { cells: 0, distinct: 0, longest: 0, short: {}, recurring: Object.create(null), examples: [], echoes: 0 };
     if (number) {
         const names = [String(column.id).toLowerCase(), cleanLabel(column.original_label || column.id).toLowerCase()];
         for (const [value, count] of real) {
@@ -499,7 +499,10 @@ function rowFindings(stats, matrix, ids) {
     const numeric = stats.map(mostlyNumbers);
     const numericCount = numeric.filter(Boolean).length;
     const labels = stats.map(stat => [stat.id.toLowerCase(), stat.label.toLowerCase()]);
-    const found = { header: [], second_header: [], unit: [], units: {}, total_rows: 0, total_labels: {}, aggregate_labels: {}, tail: [], sections: {} };
+    // Publisher column names and cell values may be ordinary object keys
+    // such as "constructor". Treat them as data in either engine.
+    const found = { header: [], second_header: [], unit: [], units: Object.create(null), total_rows: 0,
+        total_labels: Object.create(null), aggregate_labels: Object.create(null), tail: [], sections: Object.create(null) };
     // Notes, legends and sources under a table: at its end, rows with words
     // where the numbers are and not one number.
     if (numericCount >= 2) {
@@ -569,7 +572,7 @@ function rowFindings(stats, matrix, ids) {
         if (ids[r] > 3 || numericCount < 2) continue;
         // At the top, words under most of the number columns.
         let strays = 0;
-        const units = {};
+        const units = Object.create(null);
         for (let c = 0; c < width; c += 1) {
             const value = matrix[c][r];
             if (!numeric[c] || value === '' || isMissingToken(value) || parseNumber(value, stats[c].number.rule) !== null) continue;

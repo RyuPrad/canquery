@@ -94,13 +94,13 @@ describe('the custom builder', () => {
 
   test('the lowest or highest text of a group is read as the table query reads it', async () => {
     queryResource.mockResolvedValue({ data: { records: [{ key: 'Ontario', value: 'Toronto note' }], total: 1 } });
-    build();
+    build({ snapshot: 'copy-1' });
     await screen.findByText(/^Donut/);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show every column' }));
     fireEvent.change(select('Function'), { target: { value: 'max' } });
     fireEvent.change(select('Value column'), { target: { value: 'Notes' } });
     // A builder choice is a background read: it neither renews the copy nor counts as a visit.
-    await waitFor(() => expect(queryResource).toHaveBeenCalledWith('r1', expect.objectContaining({ group_by: 'Province', agg: 'max', agg_column: 'Notes' }),
+    await waitFor(() => expect(queryResource).toHaveBeenCalledWith('r1', expect.objectContaining({ snapshot: 'copy-1', group_by: 'Province', agg: 'max', agg_column: 'Notes' }),
       expect.objectContaining({ background: true })));
     expect(await screen.findByText('Toronto note')).toBeInTheDocument();
   });

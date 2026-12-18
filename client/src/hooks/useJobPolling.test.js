@@ -7,6 +7,7 @@ vi.mock('../api/catalog.js', () => ({ fetchJob: vi.fn() }));
 import { fetchJob } from '../api/catalog.js';
 
 const running = { data: { id: 7, status: 'running', age_seconds: 3 } };
+const finishing = { data: { ...running.data, progress: { phase: 'finishing' } } };
 const done = { data: { id: 7, status: 'done', age_seconds: 9 } };
 
 beforeEach(() => {
@@ -21,6 +22,106 @@ afterEach(() => {
 const tickAsync = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 describe('useJobPolling', () => {
+  test('only speeds up while finishing, then reports publication once', async () => {
+    fetchJob.mockResolvedValueOnce(running).mockResolvedValueOnce(finishing).mockResolvedValueOnce(done);
+    const onDone = vi.fn();
+    renderHook(() => useJobPolling(7, { fastFinish: true, onDone }));
+    await tickAsync(1999);
+    expect(fetchJob).toHaveBeenCalledTimes(1);
+    await tickAsync(500);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    await tickAsync(1);
+    expect(onDone).toHaveBeenCalledWith(done.data);
+    await tickAsync(6000);
+    expect(fetchJob).toHaveBeenCalledTimes(3);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  test('a long finishing step gets only one four-second window per job', async () => {
+    fetchJob.mockResolvedValue(finishing);
+    const view = renderHook(({ id }) => useJobPolling(id, { fastFinish: true }), { initialProps: { id: 7 } });
+    await tickAsync(4000);
+    expect(fetchJob).toHaveBeenCalledTimes(9); // first answer, then eight half-second intervals
+    await tickAsync(1999);
+    expect(fetchJob).toHaveBeenCalledTimes(9);
+    await tickAsync(1);
+    expect(fetchJob).toHaveBeenCalledTimes(10);
+    fetchJob.mockResolvedValue({ data: { ...finishing.data, id: 8 } });
+    view.rerender({ id: 8 });
+    await tickAsync(500);
+    expect(fetchJob).toHaveBeenCalledTimes(12);
+  });
+
+  test('a delayed finishing response cannot schedule an extra fast check outside the window', async () => {
+    const late = Promise.withResolvers();
+    fetchJob.mockResolvedValueOnce(finishing).mockReturnValueOnce(late.promise).mockResolvedValueOnce(done);
+    const view = renderHook(({ fastFinish }) => useJobPolling(7, { fastFinish }), { initialProps: { fastFinish: true } });
+    await tickAsync(500);
+    const signal = fetchJob.mock.calls[1][1].signal;
+    view.rerender({ fastFinish: false });
+    view.rerender({ fastFinish: true });
+    await tickAsync(3200);
+    expect(signal.aborted).toBe(false);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    await act(async () => late.resolve(finishing));
+    await tickAsync(1999);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    await tickAsync(1);
+    expect(view.result.current.job.status).toBe('done');
+  });
+
+  test('resumes normal polling if a finishing job goes back to the queue', async () => {
+    fetchJob.mockResolvedValueOnce(finishing)
+      .mockResolvedValueOnce({ data: { id: 7, status: 'pending' } })
+      .mockResolvedValueOnce(done);
+    renderHook(() => useJobPolling(7, { fastFinish: true }));
+    await tickAsync(2499);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    await tickAsync(1);
+    expect(fetchJob).toHaveBeenCalledTimes(3);
+  });
+
+  test('switching tabs adjusts the pending wait without restarting the job or extending the window', async () => {
+    fetchJob.mockResolvedValue(finishing);
+    const view = renderHook(({ fastFinish }) => useJobPolling(7, { fastFinish }), { initialProps: { fastFinish: false } });
+    await tickAsync(2000);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    view.rerender({ fastFinish: true });
+    await tickAsync(499);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    await tickAsync(1);
+    expect(fetchJob).toHaveBeenCalledTimes(3);
+    view.rerender({ fastFinish: false });
+    await tickAsync(1999);
+    expect(fetchJob).toHaveBeenCalledTimes(3);
+    await tickAsync(1501);
+    expect(fetchJob).toHaveBeenCalledTimes(4);
+    view.rerender({ fastFinish: true });
+    await tickAsync(499);
+    expect(fetchJob).toHaveBeenCalledTimes(4);
+    await tickAsync(1);
+    expect(fetchJob).toHaveBeenCalledTimes(5);
+  });
+
+  test('a rate limit during finishing survives visibility and tab changes without restarting fast checks', async () => {
+    fetchJob.mockResolvedValueOnce(finishing)
+      .mockRejectedValueOnce(new ApiError('Too many requests', 429, { retry_after: 5 }))
+      .mockResolvedValue(finishing);
+    const view = renderHook(({ enabled, fastFinish }) => useJobPolling(7, { enabled, fastFinish }),
+      { initialProps: { enabled: true, fastFinish: true } });
+    await tickAsync(500);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    view.rerender({ enabled: false, fastFinish: false });
+    await tickAsync(3000);
+    view.rerender({ enabled: true, fastFinish: true });
+    await tickAsync(1999);
+    expect(fetchJob).toHaveBeenCalledTimes(2);
+    await tickAsync(1);
+    expect(fetchJob).toHaveBeenCalledTimes(3);
+    await tickAsync(1999);
+    expect(fetchJob).toHaveBeenCalledTimes(3);
+  });
+
   test('honors a rate-limit delay before resuming polling', async () => {
     fetchJob.mockRejectedValueOnce(new ApiError('Too many requests', 429, { retry_after: 30 })).mockResolvedValueOnce(done);
     const onDone = vi.fn();

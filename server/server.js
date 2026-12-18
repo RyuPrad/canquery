@@ -10,6 +10,7 @@ const host = process.env.HOST?.trim() || '127.0.0.1';
 
 async function closeResources() {
     await extension().close();
+    await require('./services/charts/native').close();
     await require('./db/pool').end();
 }
 

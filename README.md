@@ -93,6 +93,9 @@ flowchart LR
   Files are streamed into PostgreSQL with `COPY`.
 - **Map worker**: indexes GeoJSON into PostGIS and builds PMTiles archives with a pinned Tippecanoe,
   stored privately in Cloudflare R2 and served as vector tiles through the API.
+- **Automatic charts** can use an [optional Rust helper](server/native/charts/README.md)
+  for table profiles and Polars for eligible counts. The default installation uses Node
+  and PostgreSQL and requires no Rust toolchain.
 - **Client** (`client/`): React 19 with Vite, React Router, Tailwind CSS and daisyUI, Recharts,
   Leaflet and MapLibre GL. The interface is in English and French.
 

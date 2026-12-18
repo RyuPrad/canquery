@@ -105,6 +105,56 @@ class ReleasePromotionTests(unittest.TestCase):
                 release.verify_archive(archive, checksum, self.commit, self.repo)
         self.assertFalse(self.destination.exists())
 
+    def test_native_release_allows_only_its_tested_executable(self):
+        data = b'tested chart helper'
+
+        def altered(name, body, mode):
+            # Also change the manifest to exercise the generated-file policy.
+            members = release.archive_members(self.archive.read_bytes())
+            manifest = json.loads(members[release.MANIFEST][0])
+            if body is None:
+                del members[name]
+                del manifest['files'][name]
+            else:
+                members[name] = body, mode
+                manifest['files'][name] = dict(sha256=release.sha256(body), bytes=len(body), mode=mode)
+            members[release.MANIFEST] = json.dumps(manifest).encode(), 0o644
+            archive, checksum = self.repack(members)
+            release.verify_archive(archive, checksum, self.commit, self.repo)
+
+        with self.assertRaisesRegex(ValueError, 'Unexpected generated'):
+            altered(release.CHART_HELPER, data, 0o755)  # Old commit without the crate.
+        crate = self.repo / release.CHART_CRATE
+        (crate / 'src').mkdir(parents=True)
+        (crate / 'Cargo.toml').write_text('[package]\n')
+        (crate / 'src/main.rs').write_text('fn main() {}\n')
+        (crate / 'Cargo.lock').write_text('version = 4\n')
+        self.git('add', 'server/native/charts')
+        self.git('commit', '-qm', 'Chart source fixture')
+        self.commit = self.git('rev-parse', 'HEAD')
+        helper = self.repo / release.CHART_HELPER
+        helper.parent.mkdir()
+        helper.write_bytes(data)
+        self.archive = builder.package(self.repo, self.base / 'native-artifacts', self.commit, release.sha256(data))
+        self.checksum = release.sha256(self.archive.read_bytes())
+        self.destination = self.base / self.commit
+        for body, mode in ((None, None), (b'', 0o755), (data, 0o644)):
+            with self.assertRaisesRegex(ValueError, 'executable chart helper'):
+                altered(release.CHART_HELPER, body, mode)
+        with self.assertRaisesRegex(ValueError, 'Unexpected generated'):
+            altered('server/native/bin/other', data, 0o755)
+        self.stage()
+        staged = self.destination / release.CHART_HELPER
+        self.assertEqual(staged.read_bytes(), data)
+        self.assertEqual(staged.stat().st_mode & 0o777, 0o755)
+        staged.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, 'executable mode'):
+            release.inspect_stage(self.destination)
+        staged.chmod(0o755)
+        staged.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'changed after verification'):
+            release.seal(self.destination, self.archive, self.checksum, self.commit, self.repo)
+
     def test_old_hashed_assets_are_retained_but_old_index_is_not(self):
         self.stage()
         (self.dist / 'assets/app-abcdefgh.js').unlink()

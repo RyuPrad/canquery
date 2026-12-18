@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package exact Git source and the already verified frontend; never rebuild it."""
+"""Package exact Git source and verified build outputs without recompiling them."""
 import argparse
 import gzip
 import hashlib
@@ -8,6 +8,9 @@ import json
 from pathlib import Path
 import subprocess
 import tarfile
+
+CHART_HELPER = 'server/native/bin/canquery-charts'
+CHART_CRATE = 'server/native/charts/'
 
 
 def command(root, *args):
@@ -18,7 +21,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def package(root, output, expected_commit):
+def package(root, output, expected_commit, charts_sha256=None):
     root = Path(root).resolve()
     commit = command(root, 'git', 'rev-parse', 'HEAD')
     if commit != expected_commit:
@@ -34,6 +37,21 @@ def package(root, output, expected_commit):
             if not entry.isfile() or Path(entry.name).name == '.env':
                 raise ValueError('Release source contains an unsupported file: ' + entry.name)
             files[entry.name] = (archive.extractfile(entry).read(), 0o755 if entry.mode & 0o111 else 0o644)
+    if any(name.startswith(('server/native/bin/', CHART_CRATE + 'target/')) for name in files):
+        raise ValueError('Native build outputs must not be tracked')
+    # Historical releases have no Rust crate. Never pick up a local binary
+    # from a different checkout when packaging one of those releases.
+    if any(name.startswith(CHART_CRATE) for name in files):
+        if not all(CHART_CRATE + name in files for name in ('Cargo.toml', 'Cargo.lock', 'src/main.rs')):
+            raise ValueError('Missing chart helper source or lockfile')
+        helper = root / CHART_HELPER
+        if not helper.is_file() or helper.resolve() != helper or helper.stat().st_nlink != 1:
+            raise ValueError('The tested chart helper must be a regular file without links')
+        data = helper.read_bytes()
+        if not data or digest(data) != charts_sha256:
+            raise ValueError('Expected the tested chart helper SHA-256')
+        # GitHub artifact transfer does not preserve the executable bit.
+        files[CHART_HELPER] = (data, 0o755)
     frontend = root / 'client' / 'dist'
     if not (frontend / 'index.html').is_file() or not (frontend / 'asset-manifest.json').is_file():
         raise ValueError('The verified frontend index and asset manifest are required')
@@ -86,11 +104,12 @@ def package(root, output, expected_commit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--commit', required=True)
+    parser.add_argument('--charts-sha256', help='SHA-256 recorded by the chart helper test job')
     parser.add_argument('--output-dir', required=True)
     parser.add_argument('--source-root', default=str(Path(__file__).resolve().parent.parent))
     args = parser.parse_args()
     try:
-        print(package(args.source_root, args.output_dir, args.commit))
+        print(package(args.source_root, args.output_dir, args.commit, args.charts_sha256))
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, str(error) + '\n')
 

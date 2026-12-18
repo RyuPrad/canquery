@@ -1,6 +1,7 @@
 import { describe, beforeEach, vi, expect, test } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import ChartPanel from './ChartPanel.jsx';
+import PageLoadBoundary from './PageLoadBoundary.jsx';
 import { ANALYSIS, BLOCKED } from '../test/chartAnalysis.js';
 
 vi.mock('../api/catalog.js', () => ({ fetchResourceCharts: vi.fn(), fetchCustomChart: vi.fn(), queryResource: vi.fn() }));
@@ -27,9 +28,63 @@ beforeEach(() => {
 });
 
 describe('the Chart tab', () => {
+  test('requests one analysis while the renderer is in flight and waits for both before settling', async () => {
+    const store = createChartLoadStore();
+    const renderer = Promise.withResolvers();
+    const load = vi.spyOn(ChartPanel, 'preload').mockReturnValueOnce(renderer.promise);
+    try {
+      render(<ChartLoadContext.Provider value={store}>
+        <ChartPanel resourceId="r1" snapshot="copy-1" fields={FIELDS} queryMode="ingested" />
+      </ChartLoadContext.Provider>);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(fetchResourceCharts).toHaveBeenCalledWith('r1', expect.objectContaining({ snapshot: 'copy-1' }),
+        expect.objectContaining({ background: false }));
+      await waitFor(() => expect(store.getSnapshot()).toMatchObject({ chunk: 1, profile: 'settled' }));
+      expect(screen.queryByText('TOTAL by Province')).toBeNull();
+      await act(async () => renderer.resolve(await import('./chartViews.js')));
+      expect(await screen.findByText('TOTAL by Province')).toBeInTheDocument();
+      expect(store.getSnapshot()).toMatchObject({ chunk: 0, profile: 'settled' });
+      expect(fetchResourceCharts).toHaveBeenCalledTimes(1);
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  test('a failed renderer offers a reload and cancels the parallel analysis', async () => {
+    const error = new Error('chunk gone');
+    const onCaughtError = vi.fn();
+    const load = vi.spyOn(ChartPanel, 'preload').mockRejectedValueOnce(error);
+    fetchResourceCharts.mockReturnValueOnce(new Promise(() => {}));
+    try {
+      render(
+        <PageLoadBoundary resetKey="/resources/r1">
+          <ChartPanel resourceId="r1" fields={FIELDS} queryMode="ingested" />
+        </PageLoadBoundary>,
+        { onCaughtError }
+      );
+      expect(await screen.findByRole('button', { name: 'Reload' })).toBeInTheDocument();
+      expect(onCaughtError.mock.calls[0][0]).toBe(error);
+      expect(fetchResourceCharts.mock.calls[0][2].signal.aborted).toBe(true);
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  test('leaving the tab aborts the initial analysis and ignores a late expiry', async () => {
+    const pending = Promise.withResolvers();
+    const onUnavailable = vi.fn();
+    fetchResourceCharts.mockReturnValueOnce(pending.promise);
+    const view = render(<ChartPanel resourceId="r1" fields={FIELDS} queryMode="ingested" onUnavailable={onUnavailable} />);
+    const { signal } = fetchResourceCharts.mock.calls[0][2];
+    view.unmount();
+    expect(signal.aborted).toBe(true);
+    await act(async () => pending.reject(new NotIngestedError('expired', 409)));
+    expect(onUnavailable).not.toHaveBeenCalled();
+  });
+
   test('asks the chart engine once and draws what it chose, with the figures above and what it left out', async () => {
     render(<ChartPanel resourceId="r1" q="" fields={FIELDS} queryMode="ingested" />);
-    expect(screen.getByRole('button', { name: 'Insights', pressed: true })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Insights', pressed: true })).toBeInTheDocument();
     await screen.findByText('TOTAL by Province');
     expect(fetchResourceCharts).toHaveBeenCalledTimes(1);
     expect(fetchResourceCharts).toHaveBeenCalledWith('r1', { q: '', filters: undefined, lang: 'en' }, expect.objectContaining({ background: false, signal: expect.any(AbortSignal) }));
@@ -110,9 +165,9 @@ describe('the Chart tab', () => {
     expect(fetchResourceCharts.mock.calls[1][2]).toMatchObject({ background: false });
   });
 
-  test('unprepared live resources never chart a misleading row preview', () => {
+  test('unprepared live resources never chart a misleading row preview', async () => {
     render(<ChartPanel resourceId="d1" fields={FIELDS} queryMode="datastore" />);
-    expect(screen.getByText(/Full-data charts require a prepared file/)).toBeInTheDocument();
+    expect(await screen.findByText(/Full-data charts require a prepared file/)).toBeInTheDocument();
     expect(fetchResourceCharts).not.toHaveBeenCalled();
     expect(screen.queryByRole('button')).toBeNull();
   });
@@ -125,11 +180,11 @@ describe('the Chart tab', () => {
   });
 
   test('the Custom tab starts from the chart the engine put first', async () => {
-    render(<ChartPanel resourceId="r1" fields={FIELDS} queryMode="ingested" />);
+    render(<ChartPanel resourceId="r1" snapshot="copy-1" fields={FIELDS} queryMode="ingested" />);
     await screen.findByText('TOTAL by Province');
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     await waitFor(() => expect(fetchCustomChart).toHaveBeenCalledWith('r1', { kind: 'donut', x: { column: 'Province' }, y: { agg: 'sum', column: 'TOTAL' } },
-      { q: undefined, filters: undefined, lang: 'en' }, expect.objectContaining({ signal: expect.any(AbortSignal) })));
+      { q: undefined, filters: undefined, lang: 'en', snapshot: 'copy-1' }, expect.objectContaining({ signal: expect.any(AbortSignal) })));
     expect(fetchResourceCharts).toHaveBeenCalledTimes(1);
   });
 

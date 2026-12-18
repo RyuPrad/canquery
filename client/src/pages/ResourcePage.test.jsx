@@ -2,6 +2,7 @@ import { describe, beforeEach, afterEach, vi, expect, test } from 'vitest';
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate, useLocation } from 'react-router-dom';
 import ResourcePage from './ResourcePage.jsx';
+import ChartPanel from '../components/ChartPanel.jsx';
 import { LangProvider } from '../i18n.jsx';
 
 vi.mock('../api/catalog.js', () => ({
@@ -29,12 +30,12 @@ vi.mock('../components/WatchTableSlot.jsx', () => ({
 vi.mock('../components/ChartPanel.jsx', async () => {
   // Like the real panel, it tells the Chart tab's loading card when its profile is in.
   const { useChartLoadReport } = await import('../hooks/useChartLoadReport.js');
-  return {
-    default: function ChartPanelStub({ resourceId, fields, queryMode }) {
-      useChartLoadReport('profile', 'settled');
-      return <div data-testid="chart" data-fields={JSON.stringify(fields)} data-mode={queryMode}>chart-{resourceId}</div>;
-    },
-  };
+  function ChartPanelStub({ resourceId, fields, queryMode, snapshot }) {
+    useChartLoadReport('profile', 'settled');
+    return <div data-testid="chart" data-fields={JSON.stringify(fields)} data-mode={queryMode} data-snapshot={snapshot}>chart-{resourceId}</div>;
+  }
+  ChartPanelStub.preload = vi.fn(() => Promise.resolve());
+  return { default: ChartPanelStub };
 });
 import { prepareResource, fetchJob, fetchResource, queryResource, recordResourceActivity, fetchResourcePreview, fetchResourceRows, fetchResourceSummary } from '../api/catalog.js';
 import { clearLocalTables } from '../hooks/useLocalTable.js';
@@ -1119,6 +1120,35 @@ describe('ResourcePage chart loading card', () => {
     <Routes><Route path="/resources/:id" element={<ResourcePage />} /></Routes>
   </MemoryRouter>);
 
+  test('switching to Chart preloads the renderer and speeds up the existing job’s final check', async () => {
+    fetchResource.mockResolvedValueOnce(unprepared()).mockResolvedValue(prepared());
+    prepareResource.mockResolvedValue({ data: { id: 993, status: 'pending' } });
+    const first = Promise.withResolvers();
+    const last = Promise.withResolvers();
+    fetchJob.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
+    render(<MemoryRouter initialEntries={['/resources/a']}>
+      <Routes><Route path="/resources/:id" element={<ResourcePage />} /></Routes>
+    </MemoryRouter>);
+    await waitFor(() => expect(fetchJob).toHaveBeenCalledTimes(1));
+    expect(ChartPanel.preload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+    await waitFor(() => expect(ChartPanel.preload).toHaveBeenCalledTimes(1));
+    vi.useFakeTimers();
+    try {
+      await act(async () => first.resolve({ data: { id: 993, status: 'running', progress: { phase: 'finishing' } } }));
+      await act(async () => vi.advanceTimersByTimeAsync(499));
+      expect(fetchJob).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(fetchJob).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.queryByTestId('chart')).toBeNull();
+    await act(async () => last.resolve({ data: { id: 993, status: 'done' } }));
+    expect(await screen.findByTestId('chart')).toHaveAttribute('data-snapshot', SNAPSHOT_1);
+    expect(prepareResource).toHaveBeenCalledTimes(1);
+  });
+
   test('counts one percentage from the preparation to the drawn chart, with no step back after the job', async () => {
     let reloaded;
     fetchResource.mockResolvedValueOnce(unprepared()).mockImplementation(() => new Promise(resolve => { reloaded = resolve; }));
@@ -1129,12 +1159,15 @@ describe('ResourcePage chart loading card', () => {
     renderChart();
     const bar = await screen.findByRole('progressbar', { name: 'Building the chart…' });
     expect(await screen.findByText('Loading rows: 41,000')).toBeInTheDocument();
+    expect(ChartPanel.preload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('chart')).toBeNull();
     expect(screen.queryByText('Preparing your table and charts…')).toBeNull();
     await waitFor(() => expect(Number(bar.getAttribute('value'))).toBeGreaterThan(30), { timeout: 3000 });
     const loading = Number(bar.getAttribute('value'));
     await waitFor(() => expect(finish).toBeTruthy(), { timeout: 4000 });
     await act(async () => finish({ data: { id: 991, status: 'done' } }));
     expect(await screen.findByText('Opening the chart…')).toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).toBeNull();
     expect(screen.queryByText('Preparing this file automatically…')).toBeNull();
     expect(Number(screen.getByRole('progressbar').getAttribute('value'))).toBeGreaterThanOrEqual(loading);
     await act(async () => reloaded(prepared()));
