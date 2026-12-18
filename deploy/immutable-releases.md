@@ -2,8 +2,8 @@
 
 Build with Node 22.22.1, matching CI. Routine production releases consume the
 `canquery-<commit>` CI artifact after all required jobs pass for that exact
-commit. The artifact includes reviewed source, the tested frontend, locked
-dependency manifests, migration inventory and a standalone backup uploader.
+commit. The artifact includes reviewed source, the tested frontend and chart
+helper, locked dependency manifests, migration inventory and a standalone backup uploader.
 Native analytics and task-specific database/browser/operational acceptance
 remain separate gates. No command below runs migrations or restarts services.
 
@@ -26,9 +26,19 @@ from the trusted CI receipt; do not derive the expected value from an untrusted
 archive on the target. Fetch the reviewed commit into a clean deployment-owned
 checkout. `release.py` verifies the trusted archive hash, every member's path,
 mode, size and digest, and all tracked bytes against that checkout's Git object.
-Only the built frontend and standalone uploader may be additional generated
-files. Source symlinks, traversal, duplicate entries and private `.env` files
-are rejected. Keep these placeholders as task-specific variables, not secrets:
+Generated files are restricted to the built frontend, standalone uploader and
+one chart executable in releases that contain the Rust crate. Source symlinks,
+traversal, duplicate entries and private `.env` files are rejected.
+
+The native CI job builds `server/native/bin/canquery-charts` on Ubuntu 24.04
+x86-64 with Rust 1.100.1 and the checked-in Cargo lockfile. It tests that
+executable against disposable PostgreSQL. Packaging requires
+`--charts-sha256` from that job, checks the downloaded bytes and records
+mode 0755. The stage and seal checks cover the executable. Preserve it with
+its own release when rolling back. Older releases without the crate omit it.
+No Rust installation or recompilation is needed on the host.
+
+The following placeholders represent deployment-specific paths and hashes.
 
 ```bash
 RELEASE_SHA=<complete-reviewed-commit>
@@ -101,6 +111,27 @@ sudo python3 deploy/release.py seal --release "$RELEASE_STAGE" \
 sudo python3 deploy/release.py activate --release "$RELEASE_FINAL" \
   --current /opt/canquery/current --expected-current "$RELEASE_PREVIOUS"
 ```
+
+### Optional chart acceleration
+
+The API uses the existing chart implementation by default. Before enabling
+the helper, check the sealed binary under the API identity with
+`"$RELEASE_FINAL/server/native/bin/canquery-charts" --version` on the target
+host. Expect `canquery-charts 1`. Confirm local PostgreSQL access and budget for
+one additional read-only connection and a helper with a 384 MiB address-space
+limit per API process. Verify chart parity, latency and memory with concurrent
+visitors and background refreshes in a representative test environment.
+
+For an approved activation, set `CHART_NATIVE_ENABLED=true` only in the API
+environment and restart the API. Check native usage, fallbacks, timeouts and
+memory alongside readiness. To disable it, remove the flag or set it to
+`false` and restart the API. This switch requires no migration or worker
+restart. Use the service version checks below before and after the change.
+Both engines share the same chart keys and prepared summaries. An API
+restart clears in-memory entries but can restore matching persisted summaries.
+If a fix changes chart results, update the engine or summary version in the
+reviewed source so affected entries are recomputed. See the
+[native chart guide](../server/native/charts/README.md) for limits and counters.
 
 ## Independent service versions
 

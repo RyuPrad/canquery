@@ -35,10 +35,10 @@ npm --prefix server run verify
 - Use PostgreSQL 16/PostGIS 3.5 and set `CANQUERY_DATABASE_URL`,
   `SPATIAL_TEST_DATABASE_URL` and `COMMERCIAL_TEST_DATABASE_URL` to the same
   **disposable** database. Then `npm --prefix server run verify:integration`
-  applies migrations and runs every CI database suite. Missing/mismatched gates
-  fail instead of silently skipping. Fixtures must never target production.
-  `verify:release` combines source and database checks; task-specific browser
-  and native analytics acceptance remain separate.
+  applies migrations and runs the database suites. Missing or mismatched gates
+  fail the verifier. Fixtures must never target production.
+  `verify:release` combines source and database checks. CI also runs a dedicated
+  native chart job. Browser and native analytics acceptance remain separate.
 - The hosted canquery.com service adds its own code through the extension hooks
   in `server/extensions/index.js` and `client/src/extensions.js`. Changes here
   must work without it: CI's community job lints, tests, builds and starts the
@@ -54,6 +54,27 @@ npm --prefix server run verify
     validated against a known list - never string-interpolate user input).
   - Client: keep user-facing strings in `client/src/i18n.jsx` (EN + FR).
 
+### Optional native charts
+
+The default application and community tests run without Rust. To work on
+native chart acceleration, use Linux x86-64, Rust 1.100.1 and the three matching
+disposable database URLs above. The database needs a `store` schema and a
+loopback connection. From the repository root, build and test the helper.
+
+```bash
+cargo fmt --manifest-path server/native/charts/Cargo.toml --check
+bash scripts/build-charts.sh
+cargo test --release --locked --manifest-path server/native/charts/Cargo.toml
+CHART_NATIVE_ENABLED=true CHART_NATIVE_TEST_REQUIRED=true \
+  node --test server/integration/nativeCharts.test.cjs
+```
+
+The build prints the executable's SHA-256. Commit the Rust sources and
+`Cargo.lock`. Keep the generated executable and Cargo build directory out of
+Git. The native CI job requires the helper to run against PostgreSQL even
+when the application default is off. See the [native chart guide](server/native/charts/README.md)
+for routing rules, parity tests and fallback behaviour.
+
 ## Pull requests
 
 - Branch off `main`, keep PRs focused, and describe what changed and why.
@@ -61,16 +82,16 @@ npm --prefix server run verify
 - By contributing you agree your contributions are licensed under the project's
   [MIT License](LICENSE).
 
-CI pins Node 22.22.1 and official action commits. Once the server, client and
-database jobs pass, the release job packages the exact checked commit and the
-frontend already built by the client job as `canquery-<commit>`. Its tarball and
-checksum contain a `release-manifest.json` with source identity, runtime,
-migrations and per-file SHA-256 hashes. Only tracked source and `client/dist`
-are included; ignored configuration and dependencies stay outside the archive.
+CI pins Node 22.22.1, Rust 1.100.1 and official action commits. Once the
+server, client, native chart and database jobs pass, the release job packages
+the exact checked commit, tested frontend, tested chart helper and bundled
+backup uploader as `canquery-<commit>`. Its tarball contains a
+`release-manifest.json` with source identity, runtime, migrations and per-file
+SHA-256 hashes. Ignored configuration and dependency trees stay outside the archive.
 Install locked production server dependencies in isolated release staging.
-Promote the tested frontend without rebuilding it, and verify the manifest
-before promotion. CI artifacts have 30-day transport retention; operational
-release and backup retention are separate. A passing artifact does not authorize
+Promote the tested frontend and executable without rebuilding them, and verify the
+manifest before promotion. The release artifact has 30-day transport retention.
+Operational release and backup retention are separate. A passing artifact does not authorize
 deployment or establish compatibility with a newer database/configuration.
 
 ## SEO research reviews

@@ -88,7 +88,7 @@ function errorText(error, model, request, t) {
 const retryable = (error) => error?.status === 429 || ['CHARTS_BUSY', 'CHARTS_TIMEOUT'].includes(error?.body?.code);
 
 // Ingested resources: a chart built from the table's model.
-function ModelBuilder({ resourceId, q, filters, model, initialSpec, onUnavailable }) {
+function ModelBuilder({ resourceId, snapshot, q, filters, model, initialSpec, onUnavailable }) {
   const { t, lang } = useLang();
   const controlId = useId();
   const [all, setAll] = useState(false);
@@ -147,14 +147,14 @@ function ModelBuilder({ resourceId, q, filters, model, initialSpec, onUnavailabl
     };
     if (plain) {
       // A builder choice is not a visit: it neither renews the copy nor counts.
-      queryResource(resourceId, { q, filters, group_by: request.x.column, agg: request.y.agg, agg_column: request.y.column, sort: 'value desc', limit: 50 },
+      queryResource(resourceId, { q, filters, snapshot, group_by: request.x.column, agg: request.y.agg, agg_column: request.y.column, sort: 'value desc', limit: 50 },
         { signal: controller.signal, background: true }).then((env) => done({ rows: env.data.records }), failed);
     } else {
-      fetchCustomChart(resourceId, request, { q, filters, lang }, { signal: controller.signal }).then((env) => done({ data: env.data }), failed);
+      fetchCustomChart(resourceId, request, { q, filters, lang, snapshot }, { signal: controller.signal }).then((env) => done({ data: env.data }), failed);
     }
     return () => { cancelled = true; controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resourceId, requestKey, filtersKey, q, lang, attempt]);
+  }, [resourceId, snapshot, requestKey, filtersKey, q, lang, attempt]);
 
   const chart = !loading && result.data ? result.data.chart : null;
   let body;
@@ -256,9 +256,9 @@ function ModelBuilder({ resourceId, q, filters, model, initialSpec, onUnavailabl
   );
 }
 
-export default function ChartBuilder({ resourceId, q, filters, queryMode, model, initialSpec, onUnavailable }) {
+export default function ChartBuilder({ resourceId, snapshot, q, filters, queryMode, model, initialSpec, onUnavailable }) {
   const { t } = useLang();
   if (queryMode !== 'ingested') return <ChartEmpty label={t('preparation.chart_unavailable')} height={200} />;
   if (!model || !Array.isArray(model.columns) || !model.columns.length) return <ChartEmpty label={t('chart.profile_failed')} height={200} />;
-  return <ModelBuilder resourceId={resourceId} q={q} filters={filters} model={model} initialSpec={initialSpec} onUnavailable={onUnavailable} />;
+  return <ModelBuilder resourceId={resourceId} snapshot={snapshot} q={q} filters={filters} model={model} initialSpec={initialSpec} onUnavailable={onUnavailable} />;
 }

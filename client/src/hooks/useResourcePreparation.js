@@ -32,7 +32,14 @@ function requestPreparation(id) {
   return requests.get(id);
 }
 
-export default function useResourcePreparation({ id, resource, active, needsLocal, onReady }) {
+export default function useResourcePreparation({
+  id,
+  resource,
+  active,
+  needsLocal,
+  fastFinish = false,
+  onReady
+}) {
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   const engaged = useSyncExternalStore(subscribeEngagement, isEngaged);
   const [{ jobId, phase, retryAt, failureReason, attempt }, dispatch] = useReducer(
@@ -147,6 +154,7 @@ export default function useResourcePreparation({ id, resource, active, needsLoca
   );
   const { job } = useJobPolling(jobId, {
     enabled: active && visible,
+    fastFinish,
     onDone: completed,
     onGone: gone
   });

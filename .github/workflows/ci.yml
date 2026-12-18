@@ -107,6 +107,64 @@ jobs:
         run: npm ci --prefix enterprise
       - run: npm run verify:integration
 
+  # Pin the hosted build image for a stable glibc baseline.
+  native-charts:
+    name: automatic charts (Rust + PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CARGO_BUILD_JOBS: '2'
+    outputs:
+      sha256: ${{ steps.helper.outputs.sha256 }}
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_USER: canquery
+          POSTGRES_PASSWORD: canquery_test
+          POSTGRES_DB: canquery
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U canquery -d canquery"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.22.1
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --prefix server
+      - name: Build the locked chart helper
+        id: helper
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --no-self-update
+          cargo fmt --manifest-path server/native/charts/Cargo.toml --check
+          digest="$(bash scripts/build-charts.sh)"
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+      - run: cargo test --release --locked --manifest-path server/native/charts/Cargo.toml
+      - name: Test the executable against disposable PostgreSQL
+        env:
+          DATABASE_PORT: ${{ job.services.postgres.ports['5432'] }}
+          DATABASE_CONTAINER: ${{ job.services.postgres.id }}
+          CHART_NATIVE_ENABLED: 'true'
+          CHART_NATIVE_TEST_REQUIRED: 'true'
+        run: |
+          docker exec "$DATABASE_CONTAINER" psql -U canquery -d canquery -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS store'
+          url="postgres://canquery:canquery_test@127.0.0.1:$DATABASE_PORT/canquery"
+          export CANQUERY_DATABASE_URL="$url" SPATIAL_TEST_DATABASE_URL="$url" COMMERCIAL_TEST_DATABASE_URL="$url"
+          node --test server/integration/nativeCharts.test.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: charts-${{ github.sha }}
+          path: server/native/bin/canquery-charts
+          if-no-files-found: error
+          retention-days: 1
+
   community:
     name: community edition (core without the extension)
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
@@ -169,7 +227,7 @@ jobs:
 
   release:
     name: release (verified artifact)
-    needs: [server, client, spatial, community]
+    needs: [server, client, spatial, native-charts, community]
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -180,15 +238,20 @@ jobs:
         with:
           name: frontend-${{ github.sha }}
           path: client/dist/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: charts-${{ github.sha }}
+          path: server/native/bin/
       - name: Bundle standalone operations runtime
         run: |
           npm ci --prefix server --omit=dev
           npm ci --prefix client
           node scripts/build-operations.mjs
-      - name: Package tested source and frontend
+      - name: Package tested source, frontend and chart helper
         env:
           RELEASE_COMMIT: ${{ github.sha }}
-        run: python3 scripts/build-release.py --commit "$RELEASE_COMMIT" --output-dir "$RUNNER_TEMP/release"
+          CHARTS_SHA256: ${{ needs.native-charts.outputs.sha256 }}
+        run: python3 scripts/build-release.py --commit "$RELEASE_COMMIT" --charts-sha256 "$CHARTS_SHA256" --output-dir "$RUNNER_TEMP/release"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: canquery-${{ github.sha }}

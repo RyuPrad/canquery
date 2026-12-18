@@ -8,3 +8,7 @@ coverage/
 .playwright-cli/
 __pycache__/
 operations/
+
+# Optional chart helper built from the locked Rust sources
+/server/native/charts/target/
+/server/native/bin/

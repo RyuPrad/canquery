@@ -27,9 +27,7 @@ import { takeInitialData, consumeInitialData } from '../utils/initialData.js';
 import { track } from '../utils/analytics.js';
 import { allowQuery } from '../utils/queryGate.js';
 import DataTable from '../components/DataTable.jsx';
-// Recharts is heavy and only needed on the Chart tab - split it into its own
-// chunk so the rest of the app stays lean.
-const ChartPanel = lazy(() => import('../components/ChartPanel.jsx'));
+import ChartPanel from '../components/ChartPanel.jsx';
 const MapPanel = lazy(() => import('../components/MapPanel.jsx'));
 import LoadingSpinner from '../components/LoadingSpinner.jsx';
 import ResourceBadge from '../components/ResourceBadge.jsx';
@@ -313,8 +311,18 @@ function ResourceExplorer({ id, navigationKey }) {
     resource,
     active: view !== 'map',
     needsLocal: view === 'chart' || ((hasNonEq || filterUpgrade) && liveCoverage === 'no'),
+    fastFinish: view === 'chart' && preparationRequired,
     onReady: onPrepared
   });
+  // Use the wait for the file to load the renderer. Only the mounted panel
+  // requests data, once the published copy and its filters agree.
+  const preparingChart = view === 'chart' && preparationRequired && preparation.working;
+  useEffect(() => {
+    if (preparingChart) {
+      // The panel tries the import again and handles any failure when needed.
+      ChartPanel.preload().catch(() => {});
+    }
+  }, [preparingChart]);
   // The preparation can't bring the full table (failed, unavailable or
   // turned off): a file's rows held in the browser are all there will be.
   const preparationStuck =
@@ -1032,25 +1040,24 @@ function ResourceExplorer({ id, navigationKey }) {
           )
         ) : display === 'chart' ? (
           <ChartLoadContext.Provider value={chartLoadStore}>
-            <Suspense fallback={<ChartFallback />}>
-              {schemaReady ? (
-                <ChartPanel
-                  key={JSON.stringify([
-                    resource?.ingestion?.snapshot_id || resource?.ingestion?.ingested_at || id,
-                    fingerprint
-                  ])}
-                  resourceId={id}
-                  q={debouncedQ || undefined}
-                  filters={Object.keys(exportFilters).length ? exportFilters : undefined}
-                  fields={fields || []}
-                  queryMode={resource.query_mode}
-                  onUnavailable={onUnavailable}
-                  onPin={pinChartFilter}
-                />
-              ) : (
-                <ChartFallback />
-              )}
-            </Suspense>
+            {schemaReady ? (
+              <ChartPanel
+                key={JSON.stringify([
+                  resource?.ingestion?.snapshot_id || resource?.ingestion?.ingested_at || id,
+                  fingerprint
+                ])}
+                resourceId={id}
+                snapshot={resource.ingestion?.snapshot_id}
+                q={debouncedQ || undefined}
+                filters={Object.keys(exportFilters).length ? exportFilters : undefined}
+                fields={fields || []}
+                queryMode={resource.query_mode}
+                onUnavailable={onUnavailable}
+                onPin={pinChartFilter}
+              />
+            ) : (
+              <ChartFallback />
+            )}
           </ChartLoadContext.Provider>
         ) : display === 'error' ? (
           <div className="alert alert-error">{dataError.message}</div>

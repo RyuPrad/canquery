@@ -11,7 +11,7 @@ const { parseFilters } = require('../utils/filterGrammar');
 const { resolveLocalQueryColumns } = require('../utils/columnIdentifiers');
 const { requestSignal } = require('../utils/requestContext');
 const AppError = require('../utils/AppError');
-const { validateSnapshot } = require('./snapshotIdentity');
+const { validateSnapshot, requireSnapshot } = require('./snapshotIdentity');
 const { withResource, resultContext, validateQueryText, asInputError, planQuery } = require('./queryService');
 const engine = require('./charts/chartEngine');
 
@@ -77,6 +77,9 @@ async function onSnapshot(id, { snapshot, client, filtered }, needsScan, read) {
     const first = await getResourceById(id);
     signal?.throwIfAborted();
     if (!first) throw new AppError('Resource not found', 404);
+    // A replacement may have dropped a filtered column. Report the stale
+    // snapshot before resolving columns and check again under the lease.
+    if (snapshot !== undefined) requireSnapshot(first, snapshot);
     const scanning = computeQueryMode(first) === 'ingested' && needsScan(first);
     if (scanning && client) {
         if ((cold.get(client) || 0) >= COLD_PER_CLIENT) throw busyClient();
