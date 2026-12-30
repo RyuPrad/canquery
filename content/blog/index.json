@@ -794,5 +794,98 @@
         "topicName": "Montants de la SV et du SRG"
       }
     }
+  },
+  {
+    "id": "winnipeg-election-candidates",
+    "status": "published",
+    "place": "winnipeg-mb",
+    "topic": "municipal-elections",
+    "query": {
+      "en": "elections",
+      "fr": "élections"
+    },
+    "view": "download",
+    "published": "2026-12-29",
+    "updated": "2026-12-29",
+    "verified": "2026-12-29",
+    "dataset": "/datasets/winnipeg-open-data-2mg6-4yyj",
+    "datasetId": "socrata-winnipeg-open-data-dataset-2mg6-4yyj",
+    "explore": "/resources/socrata-winnipeg-open-data-resource-2mg6-4yyj",
+    "editions": {
+      "en": {
+        "slug": "winnipeg-election-candidates",
+        "title": "Winnipeg election candidates by ward in 2022 and 2026",
+        "description": "Compare council nominations across Winnipeg’s 15 wards. See how to count candidates for mayor, council and school boards using the City’s CSV.",
+        "placeName": "Winnipeg",
+        "topicName": "Municipal elections"
+      },
+      "fr": {
+        "slug": "candidatures-elections-winnipeg",
+        "title": "Candidatures par quartier à Winnipeg en 2022 et en 2026",
+        "description": "Comparez les 15 quartiers de Winnipeg et comptez les candidatures à la mairie, au conseil municipal et aux commissions scolaires dans le fichier de la Ville.",
+        "placeName": "Winnipeg",
+        "topicName": "Élections municipales"
+      }
+    }
+  },
+  {
+    "id": "public-accounts-land-buildings",
+    "status": "published",
+    "topic": "public-accounts",
+    "query": {
+      "en": "Acquisition of Land",
+      "fr": "Acquisition de terrains"
+    },
+    "view": "table",
+    "published": "2026-12-29",
+    "updated": "2026-12-29",
+    "verified": "2026-12-29",
+    "dataset": "/datasets/8776785b-445c-42bb-bb53-c29a1bff44dd",
+    "datasetId": "8776785b-445c-42bb-bb53-c29a1bff44dd",
+    "explore": "/resources/cd134b68-8181-4067-8e4d-87e2b22d99a8",
+    "editions": {
+      "en": {
+        "slug": "public-accounts-land-buildings",
+        "title": "Public Accounts 2025: spending on land and buildings",
+        "description": "Use one federal construction contract to distinguish annual expenses from cumulative payments. Find the 29 grouped rows before counting projects.",
+        "topicName": "Public Accounts"
+      },
+      "fr": {
+        "slug": "comptes-publics-terrains-batiments",
+        "title": "Comptes publics 2025 : terrains, bâtiments et travaux",
+        "description": "Lisez les trois montants d’un contrat fédéral de construction. Repérez les 29 lignes regroupées avant de compter les projets.",
+        "topicName": "Comptes publics"
+      }
+    }
+  },
+  {
+    "id": "tobique-salmon-files",
+    "status": "published",
+    "topic": "atlantic-salmon",
+    "query": {
+      "en": "Tobique salmon",
+      "fr": "saumon Tobique"
+    },
+    "view": "table",
+    "published": "2026-12-29",
+    "updated": "2026-12-29",
+    "verified": "2026-12-29",
+    "dataset": "/datasets/39acf317-c6c1-4ee6-a474-15a1979e140a",
+    "datasetId": "39acf317-c6c1-4ee6-a474-15a1979e140a",
+    "explore": "/resources/8156058f-a8ae-4ec7-992b-89572cf6c78c",
+    "editions": {
+      "en": {
+        "slug": "tobique-salmon-files",
+        "title": "How to read the Tobique River salmon data files",
+        "description": "Find the master list in DFO’s workbook or CSV archive. Match the seven Excel tabs to the data dictionary and check which identifier and year column to use.",
+        "topicName": "Atlantic salmon"
+      },
+      "fr": {
+        "slug": "fichiers-saumon-riviere-tobique",
+        "title": "Lire les données sur le saumon de la rivière Tobique",
+        "description": "Trouvez la liste principale dans le classeur ou l’archive du MPO et repérez les colonnes de l’année et des identifiants à l’aide du dictionnaire.",
+        "topicName": "Saumon atlantique"
+      }
+    }
   }
 ]

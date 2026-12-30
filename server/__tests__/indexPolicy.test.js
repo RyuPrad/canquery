@@ -41,6 +41,13 @@ describe('index policy - dataset pages', () => {
         expect(guides).toHaveBeenCalledWith({ lang: 'en' });
     });
 
+    test('dates a parent by its newest guide without refreshing unrelated pages', () => {
+        jest.spyOn(blogContent, 'listArticles').mockReturnValue([
+            { datasetId: 'roads', updated: '2026-11-02' }, { datasetId: 'roads', updated: '2026-10-12' },
+            { datasetId: 'water', updated: '2026-12-15' }, { updated: '2026-12-16' }]);
+        expect(policy.datasetGuideDates()).toEqual({ roads: '2026-11-02T00:00:00Z', water: '2026-12-15T00:00:00Z' });
+    });
+
     test('every published guide names a dataset id, so its dataset page stays indexable', () => {
         const articles = blogContent.listArticles({ lang: 'en' });
         expect(articles.length).toBeGreaterThan(20);

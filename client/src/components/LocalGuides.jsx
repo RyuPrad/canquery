@@ -38,6 +38,7 @@ export default function LocalGuides({ place, dataset, limit, variant, initial })
         <p className={'text-sm text-base-content/60 mt-2 leading-relaxed' + (compact ? ' line-clamp-2 mb-4' : '')}>{article.description}</p>
         <div className={'flex flex-wrap items-baseline gap-x-4 gap-y-1 ' + (compact ? 'mt-auto' : 'mt-4')}>
           <Link className="link text-sm inline-block" to={article.path}>{t('blog.read')} →</Link>
+          {compact && article.dataset && <Link className="link text-sm" to={article.dataset}>{t('blog.dataset')}</Link>}
           {article.translations?.[lang === 'fr' ? 'en' : 'fr'] && (
             <Link className="text-xs text-base-content/55 hover:underline" to={article.translations[lang === 'fr' ? 'en' : 'fr']}
               hrefLang={lang === 'fr' ? 'en' : 'fr'}>{lang === 'fr' ? 'Read in English' : 'Lire en français'}</Link>

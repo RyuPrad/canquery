@@ -1,0 +1,16 @@
+{
+  "id": "winnipeg-election-candidates",
+  "kind": "bars",
+  "title": {
+    "en": "Winnipeg nominations by office in 2022 and 2026",
+    "fr": "Candidatures par poste à Winnipeg en 2022 et en 2026"
+  },
+  "rows": [
+    { "label": { "en": "Mayor 2022", "fr": "Mairie 2022" }, "value": 11 },
+    { "label": { "en": "Mayor 2026", "fr": "Mairie 2026" }, "value": 12 },
+    { "label": { "en": "Councillor 2022", "fr": "Conseil municipal 2022" }, "value": 44 },
+    { "label": { "en": "Councillor 2026", "fr": "Conseil municipal 2026" }, "value": 54 },
+    { "label": { "en": "School trustee 2022", "fr": "Commissaire d’écoles 2022" }, "value": 106 },
+    { "label": { "en": "School trustee 2026", "fr": "Commissaire d’écoles 2026" }, "value": 105 }
+  ]
+}

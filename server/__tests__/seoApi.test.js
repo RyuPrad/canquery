@@ -49,7 +49,7 @@ const { serveSpa, resolvePage, resolveMeta, injectAnalytics } = require('../cont
 const { resetSitemapCache } = require('../controllers/sitemapController');
 const catalogReadCache = require('../services/catalogReadCache');
 const { listArticles } = require('../services/blogContent');
-const { alwaysIndexableDatasetIds, policySince } = require('../services/indexPolicy');
+const { alwaysIndexableDatasetIds, datasetGuideDates, policySince } = require('../services/indexPolicy');
 
 // Who the policy's noindex tag names is a deployment's choice (INDEX_POLICY_ENGINES,
 // which app.js also takes from server/.env). These tests describe the default,
@@ -173,7 +173,7 @@ describe('sitemap index', () => {
         // Guide and hub datasets are indexable whatever their files offer; their ids go with every dataset read.
         expect(alwaysIndexableDatasetIds().length).toBeGreaterThan(2);
         expect(catalogRead.countSitemapDatasets).toHaveBeenCalledWith({ ids: alwaysIndexableDatasetIds() });
-        expect(catalogRead.listDatasetSitemapChunkLastmods).toHaveBeenCalledWith({ pageSize: 25000, ids: alwaysIndexableDatasetIds() });
+        expect(catalogRead.listDatasetSitemapChunkLastmods).toHaveBeenCalledWith({ pageSize: 25000, guideDates: datasetGuideDates(), ids: alwaysIndexableDatasetIds() });
         expect(catalogRead.listResourceSitemapChunkLastmods).toHaveBeenCalledWith(25000);
         // The hub file is as new as the newest of the catalogue and the guides.
         const pagesDate = [new Date('2026-10-01T00:00:00Z'), new Date(newestGuideUpdate())].sort((a, b) => b - a)[0];
@@ -215,65 +215,21 @@ describe('sitemap index', () => {
         expect(catalogRead.listOrganizationSitemap).toHaveBeenCalledTimes(1);
     });
 
-    it('lists the noindex pages Google still shows while there are any, dated by the newest entry', async () => {
+    it('advertises eligible pages without reading any legacy exclusion lists', async () => {
         noRows();
         catalogRead.countSitemapDatasets.mockResolvedValue(10);
         catalogRead.countSitemapResources.mockResolvedValue(10);
         catalogRead.getCatalogLastModified.mockResolvedValue('2026-10-01T00:00:00Z');
-        catalogRead.listNoindexResourceSitemap.mockResolvedValue([
-            { id: 'r1', lastmod: '2026-10-17T04:41:02Z' }, { id: 'r2', lastmod: '2026-10-20T00:00:00Z' }]);
         const res = await request(app).get('/sitemap.xml');
-        expect(res.text).toContain('<loc>https://canquery.com/sitemap-noindex-resources.xml</loc><lastmod>2026-10-20T00:00:00.000Z</lastmod>');
-        expect(catalogRead.listNoindexResourceSitemap).toHaveBeenCalledWith({
-            pagePrefix: 'https://canquery.com/resources/', days: 28, since: '2026-10-17T04:41:02Z', limit: 50000 });
-    });
-
-    it('leaves the noindex file out when the list is empty or cannot be read', async () => {
-        noRows();
-        catalogRead.countSitemapDatasets.mockResolvedValue(10);
-        catalogRead.countSitemapResources.mockResolvedValue(10);
-        catalogRead.getCatalogLastModified.mockResolvedValue('2026-10-01T00:00:00Z');
-        expect((await request(app).get('/sitemap.xml')).text).not.toContain('sitemap-noindex-resources.xml');
-        resetSitemapCache();
-        catalogRead.listNoindexResourceSitemap.mockRejectedValue(new Error('private database detail'));
-        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const res = await request(app).get('/sitemap.xml');
-            expect(res.status).toBe(200);
-            expect(res.text).toContain('<loc>https://canquery.com/sitemap-datasets-1.xml</loc>');
-            expect(res.text).not.toContain('sitemap-noindex-resources.xml');
-            expect(log).toHaveBeenCalledWith('Sitemap noindex list unavailable:', 'private database detail');
-        } finally {
-            log.mockRestore();
-        }
-    });
-
-    it('does not keep an index built without a recrawl list: the files are back as soon as the list reads again', async () => {
-        noRows();
-        catalogRead.countSitemapDatasets.mockResolvedValue(10);
-        catalogRead.countSitemapResources.mockResolvedValue(10);
-        catalogRead.getCatalogLastModified.mockResolvedValue('2026-10-01T00:00:00Z');
-        catalogRead.listPolicyNoindexResources.mockResolvedValue([{ id: 'r1', lastmod: '2026-11-17T00:00:00Z' }]);
-        catalogRead.listPolicyNoindexDatasets.mockRejectedValueOnce(new Error('private database detail'))
-            .mockResolvedValue([{ id: 'd1', name: 'roads', lastmod: '2026-11-17T00:00:00Z' }]);
-        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const first = await request(app).get('/sitemap.xml');
-            expect(first.status).toBe(200);
-            expect(first.text).not.toContain('sitemap-noindex-datasets-1.xml');
-            expect(first.text).toContain('sitemap-noindex-resources-1.xml');
-            // Not held for an hour by a crawler or a cache in front either.
-            expect(first.headers['cache-control']).toBe('public, max-age=60');
-            const second = await request(app).get('/sitemap.xml');
-            expect(second.text).toContain('<loc>https://canquery.com/sitemap-noindex-datasets-1.xml</loc>');
-            expect(second.headers['cache-control']).toBe('public, max-age=3600');
-            // A complete index is kept: the third request reads nothing.
-            const reads = catalogRead.countSitemapDatasets.mock.calls.length;
-            expect((await request(app).get('/sitemap.xml')).text).toBe(second.text);
-            expect(catalogRead.countSitemapDatasets).toHaveBeenCalledTimes(reads);
-        } finally {
-            log.mockRestore();
-        }
+        expect(res.status).toBe(200);
+        expect(res.text).toContain('<loc>https://canquery.com/sitemap-datasets-1.xml</loc>');
+        expect(res.text).toContain('<loc>https://canquery.com/sitemap-resources-1.xml</loc>');
+        expect(res.text).not.toContain('sitemap-noindex');
+        expect(res.headers['cache-control']).toBe('public, max-age=3600');
+        expect(catalogRead.listNoindexResourceSitemap).not.toHaveBeenCalled();
+        expect(catalogRead.listShownNoindexDatasets).not.toHaveBeenCalled();
+        expect(catalogRead.listPolicyNoindexDatasets).not.toHaveBeenCalled();
+        expect(catalogRead.listPolicyNoindexResources).not.toHaveBeenCalled();
     });
 
     it('tells crawlers to retry when the catalogue cannot be read, without leaking the error', async () => {
@@ -340,7 +296,7 @@ describe('dataset sitemap chunk', () => {
         ]);
         const res = await request(app).get('/sitemap-datasets-1.xml');
         expect(res.status).toBe(200);
-        expect(catalogRead.listDatasetSitemap).toHaveBeenCalledWith({ limit: 25000, offset: 0, ids: alwaysIndexableDatasetIds() });
+        expect(catalogRead.listDatasetSitemap).toHaveBeenCalledWith({ limit: 25000, offset: 0, guideDates: datasetGuideDates(), ids: alwaysIndexableDatasetIds() });
         expect(res.text).toContain('<loc>https://canquery.com/datasets/water-quality</loc>');
         expect(res.text).toContain('<lastmod>2026-01-02T00:00:00.000Z</lastmod>');
         expect(res.text).toContain('<loc>https://canquery.com/datasets/d2</loc>');
@@ -349,7 +305,7 @@ describe('dataset sitemap chunk', () => {
     it('computes the offset from the chunk number', async () => {
         catalogRead.listDatasetSitemap.mockResolvedValue([{ id: 'd9', name: 'x', lastmod: null }]);
         await request(app).get('/sitemap-datasets-3.xml');
-        expect(catalogRead.listDatasetSitemap).toHaveBeenCalledWith({ limit: 25000, offset: 50000, ids: alwaysIndexableDatasetIds() });
+        expect(catalogRead.listDatasetSitemap).toHaveBeenCalledWith({ limit: 25000, offset: 50000, guideDates: datasetGuideDates(), ids: alwaysIndexableDatasetIds() });
     });
 
     it('404s past the last chunk', async () => {
@@ -462,17 +418,8 @@ describe('recrawl sitemaps of the index policy', () => {
             ...pages(25000, 'd', '2026-11-16T07:59:59Z'), { id: 'dz', name: 'roads/2026', lastmod: '2026-11-20T00:00:00Z' }]);
         catalogRead.listPolicyNoindexResources.mockResolvedValue([{ id: 'r/1', lastmod: '2026-11-16T07:59:59Z' }, { id: 'r2', lastmod: null }]);
         const index = (await request(app).get('/sitemap.xml')).text;
-        expect(index).toContain('<loc>https://canquery.com/sitemap-noindex-datasets-1.xml</loc><lastmod>2026-11-16T07:59:59.000Z</lastmod>');
-        expect(index).toContain('<loc>https://canquery.com/sitemap-noindex-datasets-2.xml</loc><lastmod>2026-11-20T00:00:00.000Z</lastmod>');
-        expect(index).not.toContain('sitemap-noindex-datasets-3.xml');
-        expect(index).toContain('<loc>https://canquery.com/sitemap-noindex-resources-1.xml</loc><lastmod>2026-11-16T07:59:59.000Z</lastmod>');
-        expect(index).not.toContain('sitemap-noindex-resources-2.xml');
-        // While the numbered files run, the "still shown" dataset file has nothing to add.
-        expect(index).not.toContain('sitemap-noindex-datasets.xml');
+        expect(index).not.toContain('sitemap-noindex');
         expect(catalogRead.listShownNoindexDatasets).not.toHaveBeenCalled();
-        expect(catalogRead.listPolicyNoindexDatasets).toHaveBeenCalledWith({ ids: alwaysIndexableDatasetIds(), since: POLICY_SINCE, limit: 200000 });
-        expect(catalogRead.listPolicyNoindexResources).toHaveBeenCalledWith({ since: POLICY_SINCE, limit: 200000 });
-
         const first = await request(app).get('/sitemap-noindex-datasets-1.xml');
         expect(first.status).toBe(200);
         expect(first.headers['content-type']).toMatch(/xml/);
@@ -491,7 +438,9 @@ describe('recrawl sitemaps of the index policy', () => {
             '/sitemap-noindex-resources-1x.xml']) {
             expect((await request(app).get(path)).status).toBe(404);
         }
-        // The index and every file came from the same two reads.
+        // Only the direct requests read these lists.
+        expect(catalogRead.listPolicyNoindexDatasets).toHaveBeenCalledWith({ ids: alwaysIndexableDatasetIds(), since: POLICY_SINCE, limit: 200000 });
+        expect(catalogRead.listPolicyNoindexResources).toHaveBeenCalledWith({ since: POLICY_SINCE, limit: 200000 });
         expect(catalogRead.listPolicyNoindexDatasets).toHaveBeenCalledTimes(1);
         expect(catalogRead.listPolicyNoindexResources).toHaveBeenCalledTimes(1);
         // The "still shown" resource file keeps its download-only pages and gains nothing yet.
@@ -514,7 +463,7 @@ describe('recrawl sitemaps of the index policy', () => {
             expect(index.status).toBe(200);
             expect(index.text).toContain('<loc>https://canquery.com/sitemap-datasets-1.xml</loc>');
             expect(index.text).not.toContain('sitemap-noindex-datasets-');
-            expect(index.text).toContain('<loc>https://canquery.com/sitemap-noindex-resources-1.xml</loc></sitemap>');
+            expect(index.text).not.toContain('sitemap-noindex-resources-');
             const file = await request(app).get('/sitemap-noindex-datasets-1.xml');
             expect(file.status).toBe(503);
             expect(file.headers['retry-after']).toBe('60');
@@ -524,20 +473,19 @@ describe('recrawl sitemaps of the index policy', () => {
         }
     }));
 
-    it('keeps serving the numbered files for two hours after the index stops naming them', async () => {
+    it('keeps serving the numbered files for the original two-hour grace period', async () => {
         const rows = () => {
             totals();
             catalogRead.listPolicyNoindexDatasets.mockResolvedValue(pages(3, 'd', '2026-11-16T07:59:59Z'));
             catalogRead.listPolicyNoindexResources.mockResolvedValue(pages(3, 'r', '2026-11-16T07:59:59Z'));
         };
-        // One minute before the end: listed and served.
+        // One minute before the end: still served directly.
         await atPolicyDay(90 - 1 / 1440, async () => {
             rows();
-            expect((await request(app).get('/sitemap.xml')).text).toContain('sitemap-noindex-datasets-1.xml');
+            expect((await request(app).get('/sitemap.xml')).text).not.toContain('sitemap-noindex-datasets-1.xml');
             expect((await request(app).get('/sitemap-noindex-datasets-1.xml')).status).toBe(200);
         });
-        // An hour after the end, with every cache expired: an index built before the end may still be
-        // in a crawler's hands, so the files answer, though a new index no longer names them.
+        // An hour into the grace period, the direct addresses still work.
         resetSitemapCache();
         await atPolicyDay(90 + 1 / 24, async () => {
             rows();
@@ -566,17 +514,16 @@ describe('recrawl sitemaps of the index policy', () => {
         const index = (await request(app).get('/sitemap.xml')).text;
         expect(index).not.toContain('sitemap-noindex-datasets-1.xml');
         expect(index).not.toContain('sitemap-noindex-resources-1.xml');
-        expect(index).toContain('<loc>https://canquery.com/sitemap-noindex-resources.xml</loc><lastmod>2026-12-01T00:00:00.000Z</lastmod>');
-        expect(index).toContain('<loc>https://canquery.com/sitemap-noindex-datasets.xml</loc><lastmod>2026-11-16T07:59:59.000Z</lastmod>');
+        expect(index).not.toContain('sitemap-noindex');
         expect((await request(app).get('/sitemap-noindex-datasets-1.xml')).status).toBe(404);
         expect((await request(app).get('/sitemap-noindex-resources-1.xml')).status).toBe(404);
         expect(catalogRead.listPolicyNoindexDatasets).not.toHaveBeenCalled();
         expect(catalogRead.listPolicyNoindexResources).not.toHaveBeenCalled();
         // Download-only pages keep their own date; the policy's pages are dated by the policy; one list in id order.
+        const resources = (await request(app).get('/sitemap-noindex-resources.xml')).text;
         const shown = { pagePrefix: 'https://canquery.com/resources/', days: 28, limit: 50000 };
         expect(catalogRead.listNoindexResourceSitemap).toHaveBeenCalledWith({ ...shown, since: '2026-10-17T04:41:02Z' });
         expect(catalogRead.listNoindexResourceSitemap).toHaveBeenCalledWith({ ...shown, since: POLICY_SINCE, scope: 'policy' });
-        const resources = (await request(app).get('/sitemap-noindex-resources.xml')).text;
         expect([...resources.matchAll(/resources\/([a-z-]+)</g)].map(match => match[1])).toEqual(['a-map', 'r-csv', 'r-pdf']);
         const datasets = await request(app).get('/sitemap-noindex-datasets.xml');
         expect(datasets.text).toContain('<loc>https://canquery.com/datasets/roads</loc>\n    <lastmod>2026-11-16T07:59:59.000Z</lastmod>');

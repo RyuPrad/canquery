@@ -76,6 +76,13 @@ integrationDescribe('complete catalogue discovery PostgreSQL integration', () =>
         expect(date(datasetRows, 'dataset002')).toBe('2026-08-01T00:00:00.000Z');
         expect(date(datasetRows, 'dataset005')).toBe('2026-09-12T00:00:00.000Z');
         expect(date(datasetRows, 'dataset008')).toBe('2026-08-01T00:00:00.000Z');
+        const guideDates = { [id('dataset008')]: '2026-11-02T00:00:00Z', [id('dataset005')]: '2026-08-10T00:00:00Z' };
+        const updated = await queries.listDatasetSitemap({ limit: 25000, offset: 0, ids, guideDates }, db);
+        expect(date(updated, 'dataset008')).toBe('2026-11-02T00:00:00.000Z');
+        expect(date(updated, 'dataset005')).toBe('2026-09-12T00:00:00.000Z');
+        const numbered = await queries.listDatasetSitemapChunkLastmods({ pageSize: 1, ids, guideDates }, db);
+        const chunk = updated.findIndex(row => row.id === id('dataset008')) + 1;
+        expect(numbered.find(row => row.chunk === chunk).lastmod.toISOString()).toBe('2026-11-02T00:00:00.000Z');
         // A dataset is always indexable by its id, never because its name is in the list.
         expect(datasetRows.find(row => row.id === id('dataset008')).name).toBe(id('named-eight'));
         expect(datasets).not.toContain(id('dataset009'));

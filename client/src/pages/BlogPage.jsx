@@ -60,19 +60,35 @@ export default function BlogPage({ language = 'en' }) {
     <Link to={indexPath} className="link mt-6 inline-block">{t('blog.title')}</Link>
   </div>;
   if (!content || content.pathname !== pathname) return <LoadingSpinner label={t('blog.loading')} />;
-  if (!slug) return <div className="max-w-6xl mx-auto px-4 py-10">
-    <p className="cq-chip">{t('blog.eyebrow')}</p>
-    <h1 className="font-display text-4xl sm:text-5xl font-bold mt-4">{t('blog.title')}</h1>
-    <p className="text-lg text-base-content/65 mt-4 max-w-2xl">{t('blog.intro')}</p>
-    <div className="grid md:grid-cols-3 gap-5 mt-10">
-      {content.data.map(article => <article key={article.id} className="cq-card p-6 flex flex-col items-start">
-        <span className="cq-chip !whitespace-normal">{article.placeName || article.topicName}</span>
-        <h2 className="font-display text-xl font-semibold mt-4"><Link className="hover:underline" to={article.path}>{article.title}</Link></h2>
-        <p className="text-sm text-base-content/65 mt-3 mb-6 leading-relaxed">{article.description}</p>
-        <Link className="link mt-auto" to={article.path}>{t('blog.read')} →</Link>
-      </article>)}
-    </div>
-  </div>;
+  if (!slug) {
+    const groups = ['table', 'map', 'download'].map(view => ({
+      view, guides: content.data.filter(item => item.view === view)
+    })).filter(group => group.guides.length);
+    return <div className="max-w-6xl mx-auto px-4 py-10">
+      <p className="cq-chip">{t('blog.eyebrow')}</p>
+      <h1 className="font-display text-4xl sm:text-5xl font-bold mt-4">{t('blog.title')}</h1>
+      <p className="text-lg text-base-content/65 mt-4 max-w-2xl">{t('blog.intro')}</p>
+      <nav aria-label={t('blog.title')} className="flex flex-wrap gap-3 mt-6">
+        {groups.map(({ view, guides }) => <a key={view} className="btn btn-outline btn-sm" href={'#guides-' + view}>
+          {t('blog.group.' + view)} <span className="font-mono">{guides.length}</span>
+        </a>)}
+      </nav>
+      {groups.map(({ view, guides }) => <section key={view} className="mt-10" aria-labelledby={'guides-' + view}>
+        <h2 id={'guides-' + view} className="font-display text-2xl font-semibold scroll-mt-24">{t('blog.group.' + view)}</h2>
+        <div className="grid md:grid-cols-3 gap-5 mt-5">
+          {guides.map(article => <article key={article.id} className="cq-card p-6 flex flex-col items-start">
+            <span className="cq-chip !whitespace-normal">{article.placeName || article.topicName}</span>
+            <h3 className="font-display text-xl font-semibold mt-4"><Link className="hover:underline" to={article.path}>{article.title}</Link></h3>
+            <p className="text-sm text-base-content/65 mt-3 mb-6 leading-relaxed">{article.description}</p>
+            <div className="mt-auto flex flex-wrap gap-x-4 gap-y-2">
+              <Link className="link" to={article.path}>{t('blog.read')} →</Link>
+              <Link className="link text-sm" to={article.dataset}>{t('blog.dataset')}</Link>
+            </div>
+          </article>)}
+        </div>
+      </section>)}
+    </div>;
+  }
 
   const article = content.data;
   const date = value => new Date(value + 'T12:00:00Z').toLocaleDateString(language === 'fr' ? 'fr-CA' : 'en-CA', { dateStyle: 'long', timeZone: 'UTC' });

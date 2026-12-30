@@ -53,15 +53,6 @@ const isoDate = value => {
     return date && !Number.isNaN(date.getTime()) ? date.toISOString() : '';
 };
 const latest = (...values) => values.filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0] || '';
-// The newest lastmod among many rows, without spreading them into arguments.
-const newestLastmod = rows => {
-    let newest = 0;
-    for (const row of rows) {
-        const time = row.lastmod ? new Date(row.lastmod).getTime() : NaN;
-        if (time > newest) newest = time;
-    }
-    return newest ? new Date(newest).toISOString() : '';
-};
 
 // Crawlers fetch the index and every chunk in bursts, and each count or
 // lastmod read is a full scan, so they are read once an hour per process.
@@ -78,7 +69,7 @@ const catalogueLastmod = () => sitemapCache.get('lastmod', async () => isoDate(a
 // The newest change inside each dataset or resource chunk, by chunk number.
 const chunkLastmods = family => sitemapCache.get('chunks:' + family, async () => {
     const rows = await (family === 'datasets'
-        ? catalogRead.listDatasetSitemapChunkLastmods({ pageSize: PAGE_SIZE, ids: alwaysIds() })
+        ? catalogRead.listDatasetSitemapChunkLastmods({ pageSize: PAGE_SIZE, ids: alwaysIds(), guideDates: indexPolicy.datasetGuideDates() })
         : catalogRead.listResourceSitemapChunkLastmods(PAGE_SIZE));
     return new Map(rows.map(row => [Number(row.chunk), isoDate(row.lastmod)]));
 });
@@ -99,9 +90,7 @@ const POLICY_SINCE = indexPolicy.policySince();
 const POLICY_UNTIL_MS = Date.parse(POLICY_SINCE) + indexPolicy.POLICY_RECRAWL_DAYS * 24 * 60 * 60 * 1000;
 const POLICY_MAX_URLS = 8 * PAGE_SIZE;
 const policyOpen = () => Date.now() < POLICY_UNTIL_MS;
-// The index and the files are cached for an hour each, on their own clocks. The
-// files outlive the index's last mention of them, so an index built just before
-// the end never names a file that is already gone.
+// Preserve the original two-hour grace period for existing direct requests.
 const POLICY_GRACE_MS = 2 * 60 * 60 * 1000;
 const policyServed = () => Date.now() < POLICY_UNTIL_MS + POLICY_GRACE_MS;
 const datasetLoc = row => SITE_URL + '/datasets/' + encodeURIComponent(row.name || row.id);
@@ -116,7 +105,7 @@ const policyFiles = family => sitemapCache.get('policy-noindex:' + family, async
     const files = [];
     for (let start = 0; start < rows.length; start += PAGE_SIZE) {
         const slice = rows.slice(start, start + PAGE_SIZE);
-        files.push({ lastmod: newestLastmod(slice), body: noindexUrlset(slice, family === 'datasets' ? datasetLoc : resourceLoc) });
+        files.push(noindexUrlset(slice, family === 'datasets' ? datasetLoc : resourceLoc));
     }
     return files;
 });
@@ -194,26 +183,13 @@ const robots = (req, res) => {
         '\nAllow: /\n\nSitemap: ' + SITE_URL + '/sitemap.xml\n');
 };
 
-// GET /sitemap.xml - the index: hub pages, places, organizations, guides, the
-// chunks of indexable dataset and resource pages, and the recrawl files of
-// noindex pages while there are any. Each entry carries the newest change its
-// file holds, so a crawler can skip unchanged files. The recrawl lists are
-// optional: when one cannot be read the index goes without it, and that index
-// is not kept, so the files are back in it as soon as the list reads again.
+// Advertise only pages eligible for indexing. Older clients can still read
+// the separate recrawl files directly without making discovery depend on them.
 const sitemapIndex = crawlFile(async (req, res) => {
     const built = await fileCache.get('index', async () => {
-        let incomplete = false;
-        const optionalList = list => list.catch(err => {
-            console.error('Sitemap noindex list unavailable:', err.message);
-            incomplete = true;
-            return [];
-        });
-        const [totals, catalogue, datasetChunks, resourceChunks, places, organizations, noindex, noindexDatasets,
-            policyDatasets, policyResources] = await Promise.all([
+        const [totals, catalogue, datasetChunks, resourceChunks, places, organizations] = await Promise.all([
             catalogueTotals(), catalogueLastmod(), chunkLastmods('datasets'), chunkLastmods('resources'),
-            placeRows(), organizationRows(), optionalList(noindexRows()), optionalList(noindexDatasetRows()),
-            optionalList(policyOpen() ? policyFiles('datasets') : Promise.resolve([])),
-            optionalList(policyOpen() ? policyFiles('resources') : Promise.resolve([]))
+            placeRows(), organizationRows()
         ]);
         const blog = blogLastmod();
         const datasetPages = Math.ceil(totals.datasets / PAGE_SIZE);
@@ -228,20 +204,13 @@ const sitemapIndex = crawlFile(async (req, res) => {
         ];
         for (let i = 1; i <= datasetPages; i++) entries.push(['/sitemap-datasets-' + i + '.xml', datasetChunks.get(i) || '']);
         for (let i = 1; i <= resourcePages; i++) entries.push(['/sitemap-resources-' + i + '.xml', resourceChunks.get(i) || '']);
-        if (noindex.length) entries.push(['/sitemap-noindex-resources.xml', newestLastmod(noindex)]);
-        if (noindexDatasets.length) entries.push(['/sitemap-noindex-datasets.xml', newestLastmod(noindexDatasets)]);
-        policyDatasets.forEach((file, i) => entries.push(['/sitemap-noindex-datasets-' + (i + 1) + '.xml', file.lastmod]));
-        policyResources.forEach((file, i) => entries.push(['/sitemap-noindex-resources-' + (i + 1) + '.xml', file.lastmod]));
-        const body = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        return '<?xml version="1.0" encoding="UTF-8"?>\n' +
             '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
             entries.map(([path, lastmod]) => '  <sitemap><loc>' + xmlEscape(SITE_URL + path) + '</loc>' +
                 (lastmod ? '<lastmod>' + xmlEscape(lastmod) + '</lastmod>' : '') + '</sitemap>').join('\n') +
             '\n</sitemapindex>\n';
-        // The file cache keeps strings only: an incomplete index is served once.
-        return incomplete ? { body } : body;
     });
-    if (typeof built === 'string') return sendXml(res, built, 3600);
-    sendXml(res, built.body, 60);
+    sendXml(res, built, 3600);
 });
 
 // The three hub pages of /sitemap-pages.xml that carry a date of their own, read once for the file
@@ -327,6 +296,7 @@ const sitemapDatasets = crawlFile(async (req, res, next) => {
             limit: PAGE_SIZE,
             offset: (n - 1) * PAGE_SIZE,
             ids: alwaysIds(),
+            guideDates: indexPolicy.datasetGuideDates(),
         });
         return rows.length ? urlset(rows.map((d) => ({
             loc: datasetLoc(d),
@@ -380,7 +350,7 @@ const sitemapPolicyNoindex = family => crawlFile(async (req, res, next) => {
     const n = chunkNumber(req.params.n);
     const file = n === null ? null : (await policyFiles(family))[n - 1];
     if (!file) return next(new AppError('Not found', 404));
-    sendXml(res, file.body, 3600);
+    sendXml(res, file, 3600);
 });
 
 const sitemapBlog = (req, res) => {

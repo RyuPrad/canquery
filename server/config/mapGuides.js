@@ -94,6 +94,130 @@ const guides = [
             en: 'The City of Guelph maps the pond footprints. The outlines and design types do not show current water levels.',
             fr: 'La Ville de Guelph cartographie les contours des bassins. Ni les contours ni les types de bassins n’indiquent le niveau actuel de l’eau.'
         }
+    },
+    {
+        id: 'arcgis-2974af6a643243458ef1d7defd10ea92-0-data',
+        place: 'halifax-ns', geometry: 'polygon', reviewed: '2026-12-29',
+        title: { en: 'Halifax planning applications map', fr: 'Carte des demandes d’aménagement à Halifax' },
+        summary: {
+            en: 'Explore planning applications in Halifax, Nova Scotia. Select a site to see the proposed change, application number and status recorded by the municipality.',
+            fr: 'Explorez les demandes d’aménagement à Halifax, en Nouvelle-Écosse. Sélectionnez un site pour voir le projet, le numéro de la demande et son état.'
+        },
+        directions: {
+            en: 'Zoom in on a neighbourhood and select inside an outline. Read the proposal and its status together to see whether the municipality has approved the change.',
+            fr: 'Zoomez sur un quartier et sélectionnez l’intérieur d’un contour. Lisez la description du projet et l’état de la demande pour savoir si la municipalité a approuvé le changement.'
+        },
+        fields: [
+            { name: 'APP_NUM', description: {
+                en: 'Use the application number to find the same proposal in the table.',
+                fr: 'Utilisez le numéro de la demande pour retrouver le projet dans le tableau.'
+            } },
+            { name: 'DESCRIPACT', description: {
+                en: 'What the applicant proposes to do on the site. The work may still be at the planning stage.',
+                fr: 'Travaux ou usages proposés pour le site. Le projet peut encore être à l’étape de la planification.'
+            } },
+            { name: 'APPSTATUS', description: {
+                en: 'Look for “In Review”, “Approved” or “Cancelled” to distinguish the outcomes of nearby applications.',
+                fr: 'Comparez les mentions « In Review » (à l’étude), « Approved » (approuvée) et « Cancelled » (annulée) des demandes voisines.'
+            } }
+        ],
+        coverage: {
+            en: 'Halifax Regional Municipality excludes amendments to the Municipal Planning Strategy from this layer. A blank area can still be the subject of a planning application.',
+            fr: 'La Municipalité régionale d’Halifax exclut de cette couche les modifications à la stratégie municipale de planification. Un secteur sans contour peut donc faire l’objet d’une demande.'
+        }
+    },
+    {
+        id: 'arcgis-2feab459829346fca0b33caa56389a4d-826-data',
+        place: 'penticton-bc', geometry: 'polyline', reviewed: '2026-12-29',
+        title: { en: 'Penticton truck routes map', fr: 'Carte des itinéraires pour camions à Penticton' },
+        summary: {
+            en: 'Explore truck routes in Penticton, BC. Select a road segment to check the route type and match it to a record in the city table.',
+            fr: 'Explorez les itinéraires pour camions à Penticton, en Colombie-Britannique. Sélectionnez un tronçon pour retrouver son type et sa fiche dans le tableau municipal.'
+        },
+        directions: {
+            en: 'Zoom in on an intersection and select a line on each side. Compare the route identifiers to see whether the city groups the two segments together.',
+            fr: 'Zoomez sur une intersection et sélectionnez une ligne de chaque côté. Comparez les identifiants pour voir si la Ville regroupe les deux tronçons.'
+        },
+        fields: [
+            { name: 'ROUTETYPE', description: {
+                en: 'The city’s route category. Look for “Major Access Route” to find a main access road.',
+                fr: 'Catégorie municipale. La mention « Major Access Route » indique une voie d’accès principale.'
+            } },
+            { name: 'ROUTEID', description: {
+                en: 'A route code such as “TR-MR-2963” can appear on more than one segment.',
+                fr: 'Un code d’itinéraire comme « TR-MR-2963 » peut figurer sur plusieurs tronçons.'
+            } },
+            { name: 'EVENTID', description: {
+                en: 'Use this identifier to distinguish records in the table that share a route code.',
+                fr: 'Cet identifiant permet de distinguer les lignes du tableau qui portent le même code d’itinéraire.'
+            } }
+        ],
+        coverage: {
+            en: 'The City of Penticton maps truck routes within the city. The layer does not show live closures or whether a particular truck can use a road.',
+            fr: 'La Ville de Penticton cartographie les itinéraires pour camions sur son territoire. La couche n’indique ni les fermetures en temps réel ni les autorisations propres à chaque véhicule.'
+        }
+    },
+    {
+        id: 'arcgis-82dfda594b9448f7812109d6e3a11072-1-data',
+        place: 'nanaimo-bc', geometry: 'polyline', reviewed: '2026-12-29',
+        title: { en: 'Nanaimo trails map and surface types', fr: 'Carte des sentiers de Nanaimo et types de surface' },
+        summary: {
+            en: 'Compare trail surfaces in Nanaimo, BC. Select a line to see the trail or park name, the surface type and how the city classifies that section.',
+            fr: 'Comparez les surfaces des sentiers à Nanaimo, en Colombie-Britannique. Sélectionnez une ligne pour voir le nom, la surface et la catégorie du tronçon.'
+        },
+        directions: {
+            en: 'Zoom in on Bowen Park and select several lines. The city lists both “Wilderness” and “Stairs” under the same park name, so check each section of your route.',
+            fr: 'Zoomez sur le parc Bowen et sélectionnez plusieurs lignes. La Ville indique à la fois « Wilderness » (milieu naturel) et « Stairs » (escaliers) dans ce parc. Vérifiez chaque tronçon de votre parcours.'
+        },
+        fields: [
+            { name: 'NAME', description: {
+                en: 'The trail or park name, when available. Search the table for “Bowen Park” to compare sections.',
+                fr: 'Nom du sentier ou du parc, s’il est indiqué. Cherchez « Bowen Park » dans le tableau pour comparer les tronçons.'
+            } },
+            { name: 'SURF_TYPE', description: {
+                en: 'Check for “Hard” or “Soft” surfaces. The city also marks stairs and boardwalks here.',
+                fr: 'Cherchez « Hard » (surface dure) ou « Soft » (surface souple). La Ville signale aussi les escaliers et les passerelles en bois.'
+            } },
+            { name: 'USECLASS', description: {
+                en: 'The city groups sections into classes such as “Major” and “Minor”. Use the surface field to check the terrain.',
+                fr: 'La Ville classe les tronçons en sentiers principaux (« Major ») ou secondaires (« Minor »). Consultez le type de surface pour connaître le terrain.'
+            } }
+        ],
+        coverage: {
+            en: 'The City of Nanaimo records surfaces by trail section. These categories alone cannot tell you the slope, accessibility or current condition of a trail.',
+            fr: 'La Ville de Nanaimo indique la surface de chaque tronçon. Ces catégories seules ne permettent pas de connaître la pente, l’accessibilité ou l’état actuel d’un sentier.'
+        }
+    },
+    {
+        id: 'arcgis-026226d6f7de4c47a9b034fed186b78e-0-data',
+        place: 'waterloo-on', geometry: 'polygon', reviewed: '2026-12-29',
+        title: { en: 'City of Waterloo ward map for 2026', fr: 'Carte des quartiers électoraux de la ville de Waterloo en 2026' },
+        summary: {
+            en: 'Find the seven City of Waterloo wards used in the 2026 Ontario municipal election. Select an area to see its ward number, name and size.',
+            fr: 'Repérez les sept quartiers de Waterloo utilisés aux élections municipales ontariennes de 2026. Sélectionnez un secteur pour voir son numéro, son nom et sa superficie.'
+        },
+        directions: {
+            en: 'Zoom in on your street and select your side of the boundary. If a line follows the street, compare the ward numbers on opposite sides.',
+            fr: 'Zoomez sur votre rue et sélectionnez votre côté de la limite. Si la ligne suit la rue, comparez les numéros des quartiers de part et d’autre.'
+        },
+        fields: [
+            { name: 'WARD_NO', description: {
+                en: 'Use the ward number, from 1 to 7, to find the corresponding entry in the city’s council directory.',
+                fr: 'Utilisez le numéro du quartier, de 1 à 7, pour trouver la fiche correspondante dans le répertoire du conseil municipal.'
+            } },
+            { name: 'WARD_NAME', description: {
+                en: 'The name on the city map. For example, Ward 6 appears as “CENTRAL-COLUMBIA WARD”.',
+                fr: 'Nom sur la carte municipale. Le quartier 6, par exemple, porte le nom « CENTRAL-COLUMBIA WARD ».'
+            } },
+            { name: 'AREA_M2', description: {
+                en: 'The ward area in square metres. Divide by 1,000,000 to compare wards in square kilometres.',
+                fr: 'Superficie du quartier en mètres carrés. Divisez par 1 000 000 pour comparer les superficies en kilomètres carrés.'
+            } }
+        ],
+        coverage: {
+            en: 'The boundaries cover the City of Waterloo in Ontario. For an address near a boundary, confirm the ward with the city’s address lookup.',
+            fr: 'Ces limites couvrent la ville de Waterloo, en Ontario. Si votre adresse est près d’une limite, confirmez le quartier avec l’outil de recherche par adresse de la Ville.'
+        }
     }
 ];
 

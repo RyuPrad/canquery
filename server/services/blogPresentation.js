@@ -3,12 +3,12 @@ const { SITE_URL, SITE_LOGO, DEFAULT_IMAGE, escapeHtml: esc, truncate } = requir
 const { sectionNav } = require('./seoSnapshot');
 
 const LABELS = {
-    en: { title: 'Data guides', intro: 'Find the right Canadian dataset, read its fields, and use its tables, maps or downloads.',
+    en: { groups: { table: 'Tables', map: 'Maps', download: 'Downloads' }, title: 'Data guides', intro: 'Find the right Canadian dataset, read its fields, and use its tables, maps or downloads.',
         source: 'View the source dataset', explore: 'Explore the data', city: 'More data for',
         download: 'View download details', home: 'Search more Canadian open data', related: 'Related guides',
         published: 'Published', updated: 'Article updated', verified: 'Data links checked', by: 'By',
         missing: 'Guide not found' },
-    fr: { title: 'Guides des données', intro: 'Trouvez le bon jeu de données canadien, comprenez ses champs et utilisez ses tableaux, cartes ou fichiers.',
+    fr: { groups: { table: 'Tableaux', map: 'Cartes', download: 'Téléchargements' }, title: 'Guides des données', intro: 'Trouvez le bon jeu de données canadien, comprenez ses champs et utilisez ses tableaux, cartes ou fichiers.',
         source: 'Consulter le jeu de données source', explore: 'Explorer les données', city: 'Autres données pour',
         download: 'Consulter les détails du téléchargement', home: 'Rechercher d’autres données ouvertes canadiennes',
         related: 'Guides connexes',
@@ -106,11 +106,20 @@ function resolveBlogPage(pathname) {
             '<p class="mt-4"><a class="link" href="' + searchMorePath(article) + '">' + labels.home + '</a></p>' +
             relatedSection(article, labels) + '</article>';
     } else {
+        const articles = listArticles({ lang });
+        const groups = Object.entries(labels.groups).map(([view, label]) => ({
+            view, label, guides: articles.filter(item => item.view === view)
+        })).filter(group => group.guides.length);
         body += '<h1 class="font-display text-4xl font-bold">' + title + '</h1><p class="mt-4">' + description + '</p>' +
-            languageLink + '<div class="space-y-5 mt-8">' +
-            listArticles({ lang }).map(item => '<article class="cq-card p-6"><p class="cq-chip !whitespace-normal">' + esc(item.placeName || item.topicName) +
-                '</p><h2 class="text-xl font-semibold mt-3"><a href="' + item.path + '">' + esc(item.title) +
-                '</a></h2><p class="mt-3">' + esc(item.description) + '</p></article>').join('') + '</div>';
+            languageLink + '<nav class="flex flex-wrap gap-3 mt-6" aria-label="' + title + '">' +
+            groups.map(({ view, label, guides }) => '<a class="btn btn-outline btn-sm" href="#guides-' + view + '">' +
+                label + ' ' + guides.length + '</a>').join('') + '</nav>' +
+            groups.map(({ view, label, guides }) => '<section class="space-y-5 mt-8"><h2 class="scroll-mt-24 text-2xl font-semibold" id="guides-' +
+                view + '">' + label + '</h2>' + guides.map(item =>
+                '<article class="cq-card p-6"><p class="cq-chip !whitespace-normal">' + esc(item.placeName || item.topicName) +
+                '</p><h3 class="text-xl font-semibold mt-3"><a href="' + item.path + '">' + esc(item.title) +
+                '</a></h3><p class="mt-3">' + esc(item.description) + '</p><a class="link" href="' + esc(item.dataset) +
+                '">' + labels.source + '</a></article>').join('') + '</section>').join('');
     }
     return { status: 200, canonicalPath, meta, body: body + '</main>', blog: { lang, slug: article ? article.slug : null } };
 }

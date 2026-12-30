@@ -740,15 +740,16 @@ async function countSitemapDatasets({ ids = [] } = {}, db = pool) {
     return result.rows[0].n;
 }
 
-// An entry is dated by its record's change, or by the pinned copy that made the
-// page indexable when that is newer (catalogSqlFragments.js).
-async function listDatasetSitemap({ limit, offset, ids = [] }, db = pool) {
+// A published guide changes its parent page even when the publisher's
+// record has stayed still. Use the same date for the entry and its chunk.
+const datasetEntryDate = dates => `GREATEST(d.metadata_modified, pin.changed, (${dates}::jsonb ->> d.id)::timestamptz)`;
+async function listDatasetSitemap({ limit, offset, ids = [], guideDates = {} }, db = pool) {
     const result = await db.query(`
-        SELECT d.id, d.name, ${DATASET_LASTMOD} AS lastmod FROM datasets d
+        SELECT d.id, d.name, ${datasetEntryDate('$4')} AS lastmod FROM datasets d
         ${DATASET_PIN_JOIN}
         WHERE ${indexableDataset('$3')}
         ORDER BY d.id LIMIT $1 OFFSET $2
-    `, [limit, offset, ids]);
+    `, [limit, offset, ids, JSON.stringify(guideDates)]);
     return result.rows;
 }
 
@@ -869,15 +870,15 @@ async function listShownNoindexDatasets({ ids = [], pagePrefix, days, since, lim
 
 // The newest change each sitemap chunk holds, numbered like the chunk files
 // (1-based, in id order, pageSize URLs each) and dated like their entries.
-async function listDatasetSitemapChunkLastmods({ pageSize, ids = [] }, db = pool) {
+async function listDatasetSitemapChunkLastmods({ pageSize, ids = [], guideDates = {} }, db = pool) {
     const result = await db.query(`
         SELECT chunk::int AS chunk, max(lastmod) AS lastmod FROM (
-            SELECT (row_number() OVER (ORDER BY d.id) - 1) / $1 + 1 AS chunk, ${DATASET_LASTMOD} AS lastmod
+            SELECT (row_number() OVER (ORDER BY d.id) - 1) / $1 + 1 AS chunk, ${datasetEntryDate('$3')} AS lastmod
             FROM datasets d
             ${DATASET_PIN_JOIN}
             WHERE ${indexableDataset('$2')}
         ) chunks GROUP BY chunk ORDER BY chunk
-    `, [pageSize, ids]);
+    `, [pageSize, ids, JSON.stringify(guideDates)]);
     return result.rows;
 }
 

@@ -8,7 +8,11 @@ const { resourceRobots, isIndexableDataset } = require('../services/indexPolicy'
 const layers = [
     ['arcgis-df21b0d558164d4088f79c8533e3e6ac-0', 'kingston-on', 'point', ['PERMIT_NUMBER', 'TYPE_OF_WORK', 'STATUS']],
     ['arcgis-cf1043e267d04cabbead7970832e4f9a-2', 'maple-ridge-bc', 'point', ['BusinessName', 'BusinessType', 'BusinessSubType']],
-    ['arcgis-43ab33a2f95a4404bb87945cda6b6326-10', 'guelph-on', 'polygon', ['SWMPONDID', 'TYPE', 'STATUS']]
+    ['arcgis-43ab33a2f95a4404bb87945cda6b6326-10', 'guelph-on', 'polygon', ['SWMPONDID', 'TYPE', 'STATUS']],
+    ['arcgis-2974af6a643243458ef1d7defd10ea92-0', 'halifax-ns', 'polygon', ['APP_NUM', 'DESCRIPACT', 'APPSTATUS']],
+    ['arcgis-2feab459829346fca0b33caa56389a4d-826', 'penticton-bc', 'polyline', ['ROUTETYPE', 'ROUTEID', 'EVENTID']],
+    ['arcgis-82dfda594b9448f7812109d6e3a11072-1', 'nanaimo-bc', 'polyline', ['NAME', 'SURF_TYPE', 'USECLASS']],
+    ['arcgis-026226d6f7de4c47a9b034fed186b78e-0', 'waterloo-on', 'polygon', ['WARD_NO', 'WARD_NAME', 'AREA_M2']]
 ];
 
 test('the sitemap criteria have one entry per reviewed city and layer', () => {
@@ -30,6 +34,10 @@ describe.each(layers)('reviewed municipal map %s', (dataset, slug, geometry, fie
     test('the canonical page, structured data, source, bilingual initial data and API agree', async () => {
         const meta = resourceMeta(row);
         const guide = mapGuideFor(row);
+        expect(JSON.parse(mapGuideCriteria)).toContainEqual({
+            id: row.id, dataset_id: dataset, place: slug, geometry, fields: fields.map(name => ({ name })),
+            reviewed: guide.reviewed + 'T00:00:00Z'
+        });
         expect(meta.canonical).toMatch(new RegExp(path + '$'));
         expect(meta.title).toBe(guide.title.en + ' - CanQuery');
         expect(meta.description).toBe(guide.summary.en);
@@ -67,7 +75,8 @@ describe.each(layers)('reviewed municipal map %s', (dataset, slug, geometry, fie
 
     test('a mismatched or incomplete layer loses the guide and follows the configured policy', () => {
         for (const change of [{ id: row.id + '-2' }, { dataset_id: 'new' }, { map_provider: 'canquery' },
-            { map_geometry_type: 'polyline' }, { map_fields: null }, { map_fields: row.map_fields.slice(1) },
+            { map_geometry_type: geometry === 'polyline' ? 'polygon' : 'polyline' }, { map_fields: null },
+            ...fields.map(name => ({ map_fields: row.map_fields.filter(field => field.name !== name) })),
             { places: [{ slug, relationship: 'coverage' }] }, { places: [{ slug: 'other', relationship: 'direct' }] }]) {
             const stale = { ...row, ...change };
             expect(mapGuideFor(stale)).toBeNull();

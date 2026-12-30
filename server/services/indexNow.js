@@ -43,18 +43,21 @@ function keyFile(req, res, next) {
 
 // Guides carry a date, not a time: one updated on the day the window starts
 // is included.
-function changedGuidePaths(since) {
+function changedGuidePaths(since, until) {
     const day = since.toISOString().slice(0, 10);
-    const articles = ['en', 'fr'].flatMap(lang => listArticles({ lang })).filter(article => article.updated >= day);
+    const end = until.toISOString().slice(0, 10);
+    const articles = ['en', 'fr'].flatMap(lang => listArticles({ lang }))
+        .filter(article => article.updated >= day && article.updated <= end);
     const indexes = [...new Set(articles.map(article => article.lang === 'fr' ? '/fr/blog' : '/blog'))];
-    return [...indexes, ...articles.map(article => article.path)];
+    // The same publication changes the guide links on the parent dataset.
+    return [...indexes, ...articles.map(article => article.path), ...articles.map(article => article.dataset)];
 }
 
-function changedUrls({ datasets, resources }, since) {
+function changedUrls({ datasets, resources }, since, until = new Date()) {
     return [...new Set([
         ...datasets.map(row => SITE_URL + '/datasets/' + encodeURIComponent(row.name || row.id)),
         ...resources.map(row => SITE_URL + '/resources/' + encodeURIComponent(row.id)),
-        ...changedGuidePaths(since).map(path => SITE_URL + path)
+        ...changedGuidePaths(since, until).map(path => SITE_URL + path)
     ])];
 }
 
@@ -69,7 +72,7 @@ async function submitChanges({ key, readProgress, writeProgress, readChanges, so
         : new Date(now.getTime() - FIRST_RUN_LOOKBACK_MS);
     const limit = BATCH_SIZE * MAX_BATCHES;
     const changes = await readChanges({ since, until: now, limit: limit + 1 });
-    const urls = changedUrls(changes, since);
+    const urls = changedUrls(changes, since, now);
     if (changes.datasets.length > limit || changes.resources.length > limit || urls.length > limit) {
         throw new Error('more than ' + limit + ' changed URLs since ' + since.toISOString() + '; not submitting');
     }
