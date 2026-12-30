@@ -101,9 +101,9 @@ describe('resource sitemap queries', () => {
         const [sql, params] = pool.query.mock.calls[2];
         expectIndexableDataset(sql, '$3');
         expectDatasetPinDate(sql);
-        expect(sql).toContain('GREATEST(d.metadata_modified, pin.changed) AS lastmod');
+        expect(sql).toContain('GREATEST(d.metadata_modified, pin.changed, ($4::jsonb ->> d.id)::timestamptz) AS lastmod');
         expect(sql).toContain('ORDER BY d.id LIMIT $1 OFFSET $2');
-        expect(params).toEqual([25000, 0, ['d9']]);
+        expect(params).toEqual([25000, 0, ['d9'], '{}']);
     });
 
     it('dates each sitemap chunk by the newest entry it holds, numbered in id order', async () => {
@@ -122,10 +122,10 @@ describe('resource sitemap queries', () => {
         expect(datasetSql).toContain('(row_number() OVER (ORDER BY d.id) - 1) / $1 + 1 AS chunk');
         expect(datasetSql).toContain('max(lastmod) AS lastmod');
         expectDatasetPinDate(datasetSql);
-        expect(datasetSql).toContain('GREATEST(d.metadata_modified, pin.changed) AS lastmod');
+        expect(datasetSql).toContain('GREATEST(d.metadata_modified, pin.changed, ($3::jsonb ->> d.id)::timestamptz) AS lastmod');
         // The chunks are numbered over the same pages the chunk files list.
         expectIndexableDataset(datasetSql, '$2');
-        expect(datasetParams).toEqual([25000, ['d9']]);
+        expect(datasetParams).toEqual([25000, ['d9'], '{}']);
     });
 
     it('reads the indexable pages whose sitemap entry changed in a window, for IndexNow', async () => {

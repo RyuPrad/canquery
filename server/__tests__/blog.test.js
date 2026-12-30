@@ -9,12 +9,12 @@ const { renderHtml } = require('../services/seoMeta');
 const app = require('../app');
 const template = '<!doctype html><html lang="en"><head><!-- seo:start --><!-- seo:end --></head><body><div id="root"></div></body></html>';
 
-test('publishes twenty-five paired guides with verified resource links', () => {
-    expect(readArticles()).toHaveLength(50);
-    expect(listArticles()).toHaveLength(25);
+test('publishes twenty-eight paired guides with verified resource links', () => {
+    expect(readArticles()).toHaveLength(56);
+    expect(listArticles()).toHaveLength(28);
     expect(listArticles().map(article => article.id)).toEqual(expect.arrayContaining([
         'lnhpd-natural-health-products', 'canada-notifiable-diseases', 'ontario-ward-maps', 'toronto-ward-map',
-        'guaranteed-income-supplement-amounts'
+        'guaranteed-income-supplement-amounts', 'winnipeg-election-candidates', 'tobique-salmon-files', 'public-accounts-land-buildings'
     ]));
     expect(listArticles({ lang: 'fr', place: 'oshawa-on' })).toHaveLength(1);
     for (const lang of ['en', 'fr']) for (const article of listArticles({ lang })) {
@@ -70,6 +70,18 @@ test.each(['en', 'fr'])('renders complete %s articles and metadata without any c
     }
 });
 
+test.each(['en', 'fr'])('links every %s guide and source from its section without JavaScript', async lang => {
+    const index = await resolvePage(lang === 'en' ? '/blog' : '/fr/blog');
+    const articles = listArticles({ lang });
+    expect(index.body.match(/<article /g)).toHaveLength(articles.length);
+    for (const { view, path, dataset } of articles) {
+        expect(index.body).toContain('href="#guides-' + view + '"');
+        expect(index.body).toContain('id="guides-' + view + '"');
+        expect(index.body).toContain('href="' + path + '"');
+        expect(index.body).toContain('href="' + dataset + '"');
+    }
+});
+
 test('serves article APIs, geographic listing, real 404s and the blog sitemap', async () => {
     const article = listArticles()[0];
     expect((await request(app).get('/api/v1/blog?lang=fr&place=montreal-qc')).body.data).toHaveLength(1);
@@ -81,7 +93,7 @@ test('serves article APIs, geographic listing, real 404s and the blog sitemap', 
     expect((await request(app).get('/api/v1/blog/en/missing')).status).toBe(404);
     const sitemap = await request(app).get('/sitemap-blog.xml');
     expect(sitemap.status).toBe(200);
-    expect(sitemap.text.match(/<loc>/g)).toHaveLength(52);
+    expect(sitemap.text.match(/<loc>/g)).toHaveLength(58);
     expect(sitemap.text).toContain('/fr/blog/');
 });
 
@@ -148,7 +160,7 @@ test('excludes draft editions from listings, pages and sitemaps', () => {
             for (const lang of ['en', 'fr']) {
                 const slug = draft.editions[lang].slug;
                 const articlePath = (lang === 'fr' ? '/fr' : '') + '/blog/' + slug;
-                expect(content.listArticles({ lang })).toHaveLength(24);
+                expect(content.listArticles({ lang })).toHaveLength(27);
                 expect(content.getArticle(lang, slug)).toBeNull();
                 expect(resolveBlogPage(articlePath).status).toBe(404);
                 expect(res.send.mock.calls[0][0]).not.toContain(articlePath);

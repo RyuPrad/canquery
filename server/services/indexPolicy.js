@@ -27,6 +27,18 @@ function alwaysIndexableDatasetIds() {
     return [...new Set([...guides, ...hubDatasetIds()])].sort();
 }
 
+// Each published guide adds a link and a summary to its dataset page.
+// Only the latest substantive update counts, even with several guides.
+function datasetGuideDates() {
+    const dates = Object.create(null);
+    for (const { datasetId, updated } of blogContent.listArticles({ lang: 'en' })) {
+        if (!datasetId || !updated) continue;
+        const instant = updated + 'T00:00:00Z';
+        if (!dates[datasetId] || dates[datasetId] < instant) dates[datasetId] = instant;
+    }
+    return dates;
+}
+
 const isIndexableDataset = (dataset = {}, resources = []) =>
     alwaysIndexableDatasetIds().includes(dataset.id) || resources.some(hasStableTable);
 
@@ -85,5 +97,5 @@ function datasetRobots(dataset = {}, resources = [], engines = policyEngines()) 
     return isIndexableDataset(dataset, resources) ? {} : policyNoindex(engines);
 }
 
-module.exports = { hasStableTable, isIndexableResource, alwaysIndexableDatasetIds, isIndexableDataset, policySince, POLICY_SINCE, POLICY_RECRAWL_DAYS,
+module.exports = { hasStableTable, isIndexableResource, alwaysIndexableDatasetIds, datasetGuideDates, isIndexableDataset, policySince, POLICY_SINCE, POLICY_RECRAWL_DAYS,
     policyEngines, resourceRobots, datasetRobots };

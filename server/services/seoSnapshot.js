@@ -666,7 +666,8 @@ function staticSnapshot(type, items = [], pagination) {
                         : type === 'faq' ? faqExplanation()
                             : type === 'about' ? aboutExplanation() : '',
         guides: type === 'home' ? listArticles({ lang: 'en' }).slice(0, 3).map(article => ({
-            path: article.path, label: article.title, detail: article.description
+            path: article.path, label: article.title, detail: article.description,
+            extra: { path: article.dataset, label: 'View the source dataset' }
         })) : [],
         sections: placeSections,
         linksTitle: dynamicLinks.length

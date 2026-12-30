@@ -79,6 +79,10 @@ test.each([
 test('the blog index links to complete guides', async () => {
   start('/blog');
   expect(await screen.findByRole('heading', { name: 'Data guides' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Maps 1' })).toHaveAttribute('href', '#guides-map');
+  expect(screen.getByRole('heading', { name: 'Maps' })).toHaveAttribute('id', 'guides-map');
+  expect(screen.getByRole('link', { name: 'View the source dataset' })).toHaveAttribute('href', '/datasets/parks');
+  expect(document.querySelector('[href="#guides-table"]')).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: 'City parks guide' }));
   expect(await screen.findByRole('heading', { name: 'Read the boundaries' })).toBeInTheDocument();
 });
@@ -145,6 +149,7 @@ test('a direct visit to an index draws its list from the HTML block', () => {
   embed({ version: 1, kind: 'guides', path: '/fr/blog', lang: 'fr', guides: { data: [{ ...article('fr'), slug: 'parcs' }] } });
   start('/fr/blog');
   expect(screen.getByRole('link', { name: 'Les parcs de la ville' })).toHaveAttribute('href', '/fr/blog/parcs');
+  expect(screen.getByRole('link', { name: 'Cartes 1' })).toHaveAttribute('href', '#guides-map');
   expect(fetchBlog).not.toHaveBeenCalled();
 });
 

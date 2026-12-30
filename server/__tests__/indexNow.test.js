@@ -42,7 +42,7 @@ describe('IndexNow submission', () => {
     const changes = { datasets: [{ id: 'd1', name: 'roads' }, { id: 'd/2', name: null }], resources: [{ id: 'r1' }] };
     const accepted = status => jest.fn().mockResolvedValue({ status });
     // First-run window: two days back. Guides updated inside it join the list.
-    const firstRunUrls = () => changedUrls(changes, new Date('2026-10-24T07:45:00Z')).length;
+    const firstRunUrls = () => changedUrls(changes, new Date('2026-10-24T07:45:00Z'), now).length;
     const run = (overrides = {}) => {
         const writeProgress = jest.fn().mockResolvedValue();
         const readChanges = jest.fn().mockResolvedValue(changes);
@@ -73,10 +73,24 @@ describe('IndexNow submission', () => {
         await promise;
         const since = new Date('2026-10-24T07:45:00Z');
         expect(deps.readChanges.mock.calls[0][0].since).toEqual(since);
-        const guides = ['en', 'fr'].flatMap(lang => listArticles({ lang })).filter(article => article.updated >= '2026-10-24');
-        const urls = changedUrls(changes, since);
-        for (const article of guides) expect(urls).toContain('https://canquery.com' + article.path);
+        const guides = ['en', 'fr'].flatMap(lang => listArticles({ lang })).filter(article => article.updated >= '2026-10-24' && article.updated <= '2026-10-26');
+        const urls = changedUrls(changes, since, now);
+        expect(urls).not.toContain('https://canquery.com/blog/public-accounts-land-buildings');
+        for (const article of guides) {
+            expect(urls).toContain('https://canquery.com' + article.path);
+            expect(urls).toContain('https://canquery.com' + article.dataset);
+        }
+        expect(new Set(urls).size).toBe(urls.length);
         expect(JSON.parse(deps.fetchImpl.mock.calls[0][1].body).urlList).toEqual(urls);
+    });
+
+    it('announces the parent with both editions once on publication day', () => {
+        const day = new Date('2026-12-29T07:45:00Z');
+        const urls = changedUrls(changes, day, day);
+        expect(urls).toEqual(expect.arrayContaining(['https://canquery.com/blog/public-accounts-land-buildings',
+            'https://canquery.com/fr/blog/comptes-publics-terrains-batiments',
+            'https://canquery.com/datasets/8776785b-445c-42bb-bb53-c29a1bff44dd']));
+        expect(new Set(urls).size).toBe(urls.length);
     });
 
     it('accepts 202 and keeps the watermark when IndexNow refuses a batch', async () => {

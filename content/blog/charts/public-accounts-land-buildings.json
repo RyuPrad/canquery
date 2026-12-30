@@ -1,0 +1,15 @@
+{
+ "id": "public-accounts-land-buildings",
+ "kind": "bars",
+ "title": {
+  "en": "Land, buildings and works, 2024–25. Five departments and agencies with the most detail rows",
+  "fr": "Terrains, bâtiments et travaux en 2024-2025. Les cinq organismes comptant le plus de lignes détaillées"
+ },
+ "rows": [
+  { "label": { "en": "National Defence", "fr": "Défense nationale" }, "value": 555 },
+  { "label": { "en": "Fisheries and Oceans", "fr": "Pêches et Océans" }, "value": 218 },
+  { "label": { "en": "Parks Canada", "fr": "Parcs Canada" }, "value": 139 },
+  { "label": { "en": "Correctional Service of Canada", "fr": "Service correctionnel du Canada" }, "value": 126 },
+  { "label": { "en": "Transport", "fr": "Transports" }, "value": 77 }
+ ]
+}
